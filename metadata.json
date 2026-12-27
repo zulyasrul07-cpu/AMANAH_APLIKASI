@@ -1,0 +1,6 @@
+{
+  "name": "SI-TPQ — Manajemen Administrasi, Akademik & Keuangan TPQ",
+  "description": "Aplikasi web manajemen Taman Pendidikan Al-Qur'an (TPQ) offline-first dengan multi-role Admin, Ustadz, dan Wali Santri, lengkap dengan SPP, payroll, absensi QR, setoran hafalan, dan cetak dokumen berkop.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
