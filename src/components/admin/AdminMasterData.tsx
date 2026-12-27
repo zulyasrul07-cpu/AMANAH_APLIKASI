@@ -535,37 +535,43 @@ export const AdminMasterData: React.FC = () => {
     notify(`Import berhasil! ${newlyCreatedUsers.length} akun login baru dibuat otomatis.`, 'success');
   };
 
-  const santriFiltered = db.santri.filter((s) => {
+  const isUserAktif = (u: { aktif?: unknown }) =>
+    u.aktif !== false && u.aktif !== 0 && u.aktif !== '0' && u.aktif !== 'false';
+
+  const safeLower = (v: unknown) => String(v ?? '').toLowerCase();
+
+  const santriFiltered = (db.santri || []).filter((s) => {
     if (genderFilter !== 'all' && s.jenisKelamin !== genderFilter) return false;
     if (!q) return true;
-    const wali = db.wali.find((w) => w.id === s.waliId);
-    const kls = db.kelas.find((k) => k.id === s.kelasId);
+    const wali = (db.wali || []).find((w) => w.id === s.waliId);
+    const kls = (db.kelas || []).find((k) => k.id === s.kelasId);
     return (
-      s.nama.toLowerCase().includes(q) ||
-      s.nis.toLowerCase().includes(q) ||
-      wali?.nama.toLowerCase().includes(q) ||
-      kls?.nama.toLowerCase().includes(q)
+      safeLower(s.nama).includes(q) ||
+      safeLower(s.nis).includes(q) ||
+      safeLower(wali?.nama).includes(q) ||
+      safeLower(kls?.nama).includes(q)
     );
   });
 
-  const ustadzFiltered = db.ustadz.filter(
-    (u) => !q || u.nama.toLowerCase().includes(q) || u.nip.toLowerCase().includes(q)
+  const ustadzFiltered = (db.ustadz || []).filter(
+    (u) => !q || safeLower(u.nama).includes(q) || safeLower(u.nip).includes(q)
   );
 
-  const kelasFiltered = db.kelas.filter(
-    (k) => !q || k.nama.toLowerCase().includes(q) || k.kode.toLowerCase().includes(q)
+  const kelasFiltered = (db.kelas || []).filter(
+    (k) => !q || safeLower(k.nama).includes(q) || safeLower(k.kode).includes(q)
   );
 
-  const akunFiltered = db.users.filter((u) => {
-    const isAktif = u.aktif !== false;
+  const akunFiltered = (db.users || []).filter((u) => {
+    if (!u) return false;
+    const isAktif = isUserAktif(u);
     if (akunFilter === 'aktif' && !isAktif) return false;
     if (akunFilter === 'nonaktif' && isAktif) return false;
     if (!q) return true;
     return (
-      u.nama.toLowerCase().includes(q) ||
-      u.username.toLowerCase().includes(q) ||
-      u.role.toLowerCase().includes(q) ||
-      (u.telepon || '').toLowerCase().includes(q)
+      safeLower(u.nama).includes(q) ||
+      safeLower(u.username).includes(q) ||
+      safeLower(u.role).includes(q) ||
+      safeLower(u.telepon).includes(q)
     );
   });
 
@@ -582,13 +588,16 @@ export const AdminMasterData: React.FC = () => {
   };
 
   const openEditAkun = (u: UserAccount) => {
+    const rawRole = String(u.role ?? 'wali').toLowerCase();
+    const role: UserRole =
+      rawRole === 'admin' || rawRole === 'ustadz' || rawRole === 'wali' ? rawRole : 'wali';
     setAf({
-      nama: u.nama,
-      role: u.role,
-      username: u.username,
-      password: u.password,
-      telepon: u.telepon || '',
-      aktif: u.aktif !== false,
+      nama: String(u.nama ?? u.username ?? ''),
+      role,
+      username: String(u.username ?? ''),
+      password: String(u.password ?? ''),
+      telepon: String(u.telepon ?? ''),
+      aktif: isUserAktif(u),
     });
     setAkunModal({ open: true, editing: u });
   };
@@ -600,8 +609,8 @@ export const AdminMasterData: React.FC = () => {
       notify('Nama dan username wajib diisi.', 'warning');
       return;
     }
-    const duplicate = db.users.some(
-      (u) => u.username.toLowerCase() === cleanUsername && u.id !== akunModal.editing?.id
+    const duplicate = (db.users || []).some(
+      (u) => safeLower(u.username) === cleanUsername && u.id !== akunModal.editing?.id
     );
     if (duplicate) {
       notify(`Username "${cleanUsername}" sudah digunakan akun lain.`, 'error');
@@ -692,7 +701,7 @@ export const AdminMasterData: React.FC = () => {
       notify('Anda tidak bisa menonaktifkan akun Anda sendiri yang sedang aktif.', 'warning');
       return;
     }
-    const nextAktif = u.aktif === false;
+    const nextAktif = !isUserAktif(u);
     updateDb(
       (prev) => ({
         ...prev,
@@ -835,13 +844,13 @@ export const AdminMasterData: React.FC = () => {
                   exportToCSV(
                     'Daftar_Akun_Login_TPQ.csv',
                     ['Nama', 'Peran', 'Username', 'Password', 'Telepon', 'Status'],
-                    db.users.map((u) => [
-                      u.nama,
-                      u.role,
-                      u.username,
-                      u.password,
+                    (db.users || []).map((u) => [
+                      u.nama || u.username || '-',
+                      u.role || 'wali',
+                      u.username || '-',
+                      u.password || '',
                       u.telepon || '',
-                      u.aktif === false ? 'Nonaktif' : 'Aktif',
+                      isUserAktif(u) ? 'Aktif' : 'Nonaktif',
                     ])
                   )
                 }
@@ -937,9 +946,9 @@ export const AdminMasterData: React.FC = () => {
           <div className="inline-flex items-center gap-1.5 p-1 bg-white border border-[#E6DFCD] rounded-full islamic-card-shadow">
             {(
               [
-                { id: 'all', label: `Semua (${db.users.length})` },
-                { id: 'aktif', label: `Aktif (${db.users.filter((u) => u.aktif !== false).length})` },
-                { id: 'nonaktif', label: `Nonaktif (${db.users.filter((u) => u.aktif === false).length})` },
+                { id: 'all', label: `Semua (${(db.users || []).length})` },
+                { id: 'aktif', label: `Aktif (${(db.users || []).filter((u) => u && isUserAktif(u)).length})` },
+                { id: 'nonaktif', label: `Nonaktif (${(db.users || []).filter((u) => u && !isUserAktif(u)).length})` },
               ] as const
             ).map((s) => (
               <button
@@ -1168,35 +1177,37 @@ export const AdminMasterData: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0EAD8]">
-                  {akunFiltered.map((u) => {
-                    const isAktif = u.aktif !== false;
-                    const isSelf = u.id === currentUser?.id;
+                  {akunFiltered.map((u, idx) => {
+                    const isAktif = isUserAktif(u);
+                    const isSelf = Boolean(currentUser?.id && u.id === currentUser.id);
+                    const displayName = String(u.nama || u.username || 'Pengguna');
+                    const displayRole = String(u.role || 'wali').toLowerCase();
                     return (
                       <tr
-                        key={u.id}
+                        key={u.id || `usr-${idx}`}
                         className={`hover:bg-[#FCF9F0] ${!isAktif ? 'opacity-70 bg-[#FAF7EE]/60' : ''}`}
                       >
                         <td className="py-3 px-4 whitespace-nowrap">
                           <div className="flex items-center gap-2.5">
                             <PersonAvatar
-                              name={u.nama}
-                              role={u.role === 'ustadz' ? 'ustadz' : u.role === 'wali' ? 'wali' : 'admin'}
+                              name={displayName}
+                              role={displayRole === 'ustadz' ? 'ustadz' : displayRole === 'wali' ? 'wali' : 'admin'}
                               size="sm"
                               photoUrl={u.fotoDataUrl}
                             />
                             <div>
-                              <p className="font-semibold text-[#14251B]">{u.nama}</p>
+                              <p className="font-semibold text-[#14251B]">{displayName}</p>
                               {isSelf && (
                                 <p className="text-[10px] font-semibold text-brand">Sedang Login</p>
                               )}
                             </div>
                           </div>
                         </td>
-                        <td className="py-3 px-4 capitalize text-[#485C50]">{u.role}</td>
+                        <td className="py-3 px-4 capitalize text-[#485C50]">{displayRole}</td>
                         <td className="py-3 px-4 font-mono text-brand font-semibold">
-                          {u.username}
+                          {u.username || '-'}
                         </td>
-                        <td className="py-3 px-4 font-mono text-[#485C50]">{u.password}</td>
+                        <td className="py-3 px-4 font-mono text-[#485C50]">{u.password || '-'}</td>
                         <td className="py-3 px-4 font-mono text-[#687B70]">{u.telepon || '-'}</td>
                         <td className="py-3 px-4 whitespace-nowrap">
                           <span

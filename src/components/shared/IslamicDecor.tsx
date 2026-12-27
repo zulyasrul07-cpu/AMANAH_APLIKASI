@@ -111,13 +111,14 @@ export const GoldWaveFooter: React.FC<{ className?: string }> = ({ className = '
 );
 
 export const PersonAvatar: React.FC<{
-  name: string;
+  name?: string | null;
   gender?: 'L' | 'P';
   role?: 'admin' | 'ustadz' | 'wali' | 'santri';
   size?: 'sm' | 'md' | 'lg';
   photoUrl?: string;
 }> = ({ name, gender = 'L', role = 'santri', size = 'md', photoUrl }) => {
-  const initials = name
+  const safeName = typeof name === 'string' ? name : String(name ?? '');
+  const initials = safeName
     .replace(/(Ustadz|Ustadzah|Bapak|Ibu|KH\.|H\.|Hj\.)/gi, '')
     .trim()
     .split(/\s+/)
@@ -150,7 +151,7 @@ export const PersonAvatar: React.FC<{
     return (
       <img
         src={photoUrl}
-        alt={name}
+        alt={safeName || 'Avatar'}
         className={`${dims} rounded-full border-2 object-cover shrink-0 select-none ${
           role === 'admin' ? 'border-[#D4A72C]' : 'border-[#E6DFCD]'
         }`}

@@ -164,6 +164,49 @@ export function diffDatabaseChanges(prev: AppDatabase, next: AppDatabase): Offli
   return changes;
 }
 
+function normalizeActiveFlag(val: unknown): boolean {
+  if (val === false || val === 0 || val === '0' || val === 'false') return false;
+  return true;
+}
+
+function normalizeUserRow(raw: Record<string, unknown>, idx: number) {
+  const username = String(raw.username ?? raw.user_name ?? raw.email ?? `user_${idx + 1}`);
+  const nama = String(raw.nama ?? raw.name ?? raw.full_name ?? raw.nama_lengkap ?? username);
+  const rawRole = String(raw.role ?? raw.peran ?? 'wali').toLowerCase();
+  const role = rawRole === 'admin' || rawRole === 'ustadz' || rawRole === 'wali' ? rawRole : 'wali';
+  return {
+    ...raw,
+    id: String(raw.id ?? `usr_srv_${idx}`),
+    username,
+    password: String(raw.password ?? ''),
+    nama,
+    role,
+    telepon: String(raw.telepon ?? raw.phone ?? raw.no_hp ?? ''),
+    refId: raw.refId ?? raw.ref_id ?? undefined,
+    fotoDataUrl: raw.fotoDataUrl ?? raw.foto_url ?? raw.photoUrl ?? undefined,
+    aktif: normalizeActiveFlag(raw.aktif ?? raw.is_active ?? raw.active),
+  };
+}
+
+function normalizeNamedRow(raw: Record<string, unknown>, fallbackPrefix: string, idx: number) {
+  const out: Record<string, unknown> = { ...raw };
+  out.id = String(raw.id ?? `${fallbackPrefix}_${idx}`);
+  if (raw.nama == null) {
+    out.nama = String(raw.name ?? raw.nama_lengkap ?? raw.title ?? '-');
+  } else {
+    out.nama = String(raw.nama);
+  }
+  return out;
+}
+
+const SNAKE_TABLE_ALIASES: Array<[string, SyncTableName]> = [
+  ['absensi_santri', 'absensiSantri'],
+  ['absensi_ustadz', 'absensiUstadz'],
+  ['tagihan_spp', 'tagihan'],
+  ['kas_umum', 'kas'],
+  ['raport', 'nilaiUjian'],
+];
+
 export function mergeServerPayload(
   payload: unknown,
   fallback: AppDatabase
@@ -177,7 +220,9 @@ export function mergeServerPayload(
 
   const hasAnyTable =
     Boolean(source.settings) ||
-    ARRAY_SYNC_TABLES.some((t) => Array.isArray(source[t]));
+    Array.isArray(source.lembaga) ||
+    ARRAY_SYNC_TABLES.some((t) => Array.isArray(source[t])) ||
+    SNAKE_TABLE_ALIASES.some(([alias]) => Array.isArray(source[alias]));
   if (!hasAnyTable) return null;
 
   const merged: AppDatabase = {
@@ -198,13 +243,31 @@ export function mergeServerPayload(
   };
 
   if (source.settings && typeof source.settings === 'object') {
-    merged.settings = source.settings as AppDatabase['settings'];
+    merged.settings = { ...fallback.settings, ...(source.settings as Record<string, unknown>) };
+  } else if (Array.isArray(source.lembaga) && source.lembaga.length > 0 && typeof source.lembaga[0] === 'object') {
+    merged.settings = { ...fallback.settings, ...(source.lembaga[0] as Record<string, unknown>) };
   }
 
   const mutable = merged as unknown as Record<string, unknown>;
   for (const table of ARRAY_SYNC_TABLES) {
     if (Array.isArray(source[table])) {
-      mutable[table] = source[table];
+      if (table === 'users') {
+        mutable[table] = (source[table] as Array<Record<string, unknown>>)
+          .filter((r) => r && typeof r === 'object')
+          .map((r, i) => normalizeUserRow(r, i));
+      } else if (table === 'santri' || table === 'ustadz' || table === 'kelas' || table === 'wali') {
+        mutable[table] = (source[table] as Array<Record<string, unknown>>)
+          .filter((r) => r && typeof r === 'object')
+          .map((r, i) => normalizeNamedRow(r, table, i));
+      } else {
+        mutable[table] = source[table];
+      }
+    }
+  }
+
+  for (const [alias, target] of SNAKE_TABLE_ALIASES) {
+    if (!Array.isArray(source[target]) && Array.isArray(source[alias])) {
+      mutable[target] = source[alias];
     }
   }
 

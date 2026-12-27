@@ -426,8 +426,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (username: string, password: string) => {
       if (!db) return { ok: false, error: 'Database lokal belum siap.' };
       const cleanUser = username.trim().toLowerCase();
-      const found = db.users.find(
-        (u) => u.username.toLowerCase() === cleanUser && u.password === password
+      const found = (db.users || []).find(
+        (u) => String(u?.username ?? '').toLowerCase() === cleanUser && String(u?.password ?? '') === password
       );
       if (!found) {
         return { ok: false, error: 'Username atau password tidak sesuai.' };
