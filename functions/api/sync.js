@@ -1,29 +1,14 @@
 export async function onRequestGet({ env }) {
   try {
-    const tables = [
-      'lembaga', 'users', 'kelas', 'santri', 
-      'absensi_santri', 'absensi_ustadz', 'setoran', 
-      'raport', 'mutabaah', 'tagihan_spp', 'kas_umum'
-    ];
-    
-    // 1. Mulai dengan mengambil data dari tabel relasional dasar
     const data = {};
-    for (const table of tables) {
-      try {
-        const { results } = await env.DB.prepare(`SELECT * FROM ${table}`).all();
-        if (results && results.length > 0) {
-          data[table] = results;
-        }
-      } catch {}
-    }
-
-    // 2. Gabungkan (overlay) dengan data terbaru dari app_state tanpa menghapus koleksi lain
     const { results: stateRows } = await env.DB.prepare(`SELECT collection, data_json FROM app_state`).all();
+    
     if (stateRows && stateRows.length > 0) {
       for (const row of stateRows) {
         try {
           const parsed = JSON.parse(row.data_json);
-          // Hanya masukkan jika datanya valid dan tidak null
+          // Abaikan jika isinya array kosong [] atau null agar frontend memuat data awal
+          if (Array.isArray(parsed) && parsed.length === 0) continue;
           if (parsed !== null && parsed !== undefined) {
             data[row.collection] = parsed;
           }
@@ -55,51 +40,43 @@ export async function onRequestPost({ request, env }) {
       } catch {}
     }
 
-    // Simpan seluruh snapshot state jika dikirim oleh frontend (abaikan nilai null)
-    const fullState = payload.state || payload.data;
-    if (fullState && typeof fullState === 'object' && !Array.isArray(fullState)) {
-      for (const [col, val] of Object.entries(fullState)) {
-        if (val === null || val === undefined) continue;
-        await env.DB.prepare(`INSERT OR REPLACE INTO app_state (collection, data_json, updated_at) VALUES (?, ?, ?)`)
-          .bind(col, JSON.stringify(val), now)
-          .run();
-      }
-    }
+    // 1. Jika payload berisi antrean { queue: [...] }
+    if (Array.isArray(payload.queue)) {
+      const touched = new Set();
+      for (const item of payload.queue) {
+        const { table, action, record } = item;
+        if (!table || !record) continue;
+        if (!Array.isArray(currentState[table])) currentState[table] = [];
 
-    // Proses antrean queue jika ada
-    const queue = payload.queue || (Array.isArray(payload) ? payload : []);
-    const touchedCollections = new Set();
-
-    for (const item of queue) {
-      const { table, action, record } = item;
-      if (!table || !record) continue;
-
-      if (!Array.isArray(currentState[table])) {
-        try {
-          const { results } = await env.DB.prepare(`SELECT * FROM ${table}`).all();
-          currentState[table] = results || [];
-        } catch {
-          currentState[table] = [];
-        }
-      }
-
-      if (action === 'delete') {
-        currentState[table] = currentState[table].filter(r => r.id !== record.id);
-      } else {
-        const idx = currentState[table].findIndex(r => r.id === record.id);
-        if (idx >= 0) {
-          currentState[table][idx] = { ...currentState[table][idx], ...record };
+        if (action === 'delete') {
+          currentState[table] = currentState[table].filter(r => r.id !== record.id);
         } else {
-          currentState[table].push(record);
+          const idx = currentState[table].findIndex(r => r.id === record.id);
+          if (idx >= 0) currentState[table][idx] = { ...currentState[table][idx], ...record };
+          else currentState[table].push(record);
         }
+        touched.add(table);
       }
-      touchedCollections.add(table);
+      for (const col of touched) {
+        await env.DB.prepare(`INSERT OR REPLACE INTO app_state (collection, data_json, updated_at) VALUES (?, ?, ?)`)
+          .bind(col, JSON.stringify(currentState[col]), now).run();
+      }
     }
 
-    for (const col of touchedCollections) {
+    // 2. Jika payload berisi snapshot (baik dibungkus state/data maupun langsung kunci koleksi di root)
+    const snapshot = (payload.state && typeof payload.state === 'object') ? payload.state
+                   : (payload.data && typeof payload.data === 'object') ? payload.data
+                   : payload;
+
+    const ignoredKeys = new Set(['queue', 'state', 'data', 'status', 'action', 'table', 'record']);
+    for (const [col, val] of Object.entries(snapshot)) {
+      if (ignoredKeys.has(col) || val === null || val === undefined) continue;
+      // Jangan timpa data yang sudah ada dengan array kosong []
+      if (Array.isArray(val) && val.length === 0 && Array.isArray(currentState[col]) && currentState[col].length > 0) {
+        continue;
+      }
       await env.DB.prepare(`INSERT OR REPLACE INTO app_state (collection, data_json, updated_at) VALUES (?, ?, ?)`)
-        .bind(col, JSON.stringify(currentState[col]), now)
-        .run();
+        .bind(col, JSON.stringify(val), now).run();
     }
 
     return new Response(JSON.stringify({ status: 'synced' }), {
