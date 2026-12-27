@@ -5,7 +5,6 @@ import {
   CloudOff,
   RefreshCw,
   Trash2,
-  Wifi,
   WifiOff,
   X,
   AlertCircle,
@@ -158,28 +157,56 @@ export const ToastStack: React.FC = () => {
 };
 
 export const SyncStatusButton: React.FC<{ onClick: () => void }> = ({ onClick }) => {
-  const { isOnline, pendingSyncCount, isSyncing } = useApp();
+  const { isOnline, cloudSyncStatus, pendingSyncCount, isSyncing } = useApp();
+
+  const statusMeta =
+    isSyncing || cloudSyncStatus === 'saving'
+      ? {
+          icon: <RefreshCw className="w-3.5 h-3.5 text-brand animate-spin shrink-0" />,
+          label: 'Menyimpan...',
+          tone: 'text-[#14201C]',
+          border: 'border-[#E1E7E4]',
+        }
+      : !isOnline || cloudSyncStatus === 'offline'
+      ? {
+          icon: <WifiOff className="w-3.5 h-3.5 text-[#B45309] shrink-0" />,
+          label: 'Offline',
+          tone: 'text-[#92400E]',
+          border: 'border-[#F59E0B]/50',
+        }
+      : cloudSyncStatus === 'saved'
+      ? {
+          icon: <CheckCircle2 className="w-3.5 h-3.5 text-[#15803D] shrink-0" />,
+          label: 'Tersimpan di Cloud',
+          tone: 'text-[#166534]',
+          border: 'border-[#BBF7D0]',
+        }
+      : cloudSyncStatus === 'local'
+      ? {
+          icon: <CloudOff className="w-3.5 h-3.5 text-[#B45309] shrink-0" />,
+          label: 'Tersimpan Lokal',
+          tone: 'text-[#92400E]',
+          border: 'border-[#FDE68A]',
+        }
+      : {
+          icon: <Cloud className="w-3.5 h-3.5 text-[#15803D] shrink-0" />,
+          label: 'Online',
+          tone: 'text-[#14201C]',
+          border: 'border-[#E1E7E4]',
+        };
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center gap-2 px-3 py-2 rounded-lg border border-[#E1E7E4] bg-white hover:bg-[#F6F8F7] text-xs font-medium text-[#14201C] whitespace-nowrap shrink-0 min-h-[38px]"
-      title="Kelola koneksi & antrean sinkronisasi offline"
+      className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg border ${statusMeta.border} bg-white hover:bg-[#F6F8F7] text-xs font-medium ${statusMeta.tone} whitespace-nowrap shrink-0 min-h-[38px]`}
+      title="Status sinkronisasi Cloud & antrean offline"
     >
-      {isSyncing ? (
-        <RefreshCw className="w-3.5 h-3.5 text-brand animate-spin shrink-0" />
-      ) : isOnline ? (
-        <Wifi className="w-3.5 h-3.5 text-[#15803D] shrink-0" />
-      ) : (
-        <WifiOff className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
-      )}
-      <span className="hidden sm:inline">
-        {isSyncing ? 'Sinkronisasi...' : isOnline ? 'Online' : 'Offline'}
-      </span>
-      {pendingSyncCount > 0 && (
-        <span className="font-mono text-[11px] font-semibold text-[#B45309]">
-          · {pendingSyncCount} antrean
+      {statusMeta.icon}
+      <span className="text-[11px] sm:text-xs">{statusMeta.label}</span>
+      {pendingSyncCount > 0 && cloudSyncStatus !== 'saved' && (
+        <span className="hidden md:inline font-mono text-[11px] font-semibold text-[#B45309]">
+          · {pendingSyncCount}
         </span>
       )}
     </button>
@@ -192,6 +219,8 @@ export const SyncDrawer: React.FC<{ open: boolean; onClose: () => void }> = ({ o
     isOnline,
     simulatedOffline,
     serverReachable,
+    cloudSyncStatus,
+    lastCloudSyncAt,
     pendingSyncCount,
     offlineQueueItems,
     isSyncing,
@@ -202,18 +231,32 @@ export const SyncDrawer: React.FC<{ open: boolean; onClose: () => void }> = ({ o
 
   if (!open || !db) return null;
 
+  const lastSavedText = lastCloudSyncAt
+    ? new Date(lastCloudSyncAt).toLocaleString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    : null;
+
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Koneksi & Antrean Sinkronisasi"
-      subtitle="Terhubung ke endpoint /api/sync dengan antrean offline_queue di LocalStorage"
+      title="Status Cloud & Sinkronisasi"
+      subtitle="Auto-save otomatis ke LocalStorage dan POST /api/sync (debounce 500ms)"
       maxWidth="max-w-xl"
     >
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-[#F6F8F7] border border-[#E1E7E4]">
           <div className="flex items-start gap-3">
-            {isOnline && serverReachable !== false ? (
+            {cloudSyncStatus === 'saving' || isSyncing ? (
+              <RefreshCw className="w-5 h-5 text-brand animate-spin mt-0.5 shrink-0" />
+            ) : isOnline && cloudSyncStatus === 'saved' && serverReachable !== false ? (
+              <CheckCircle2 className="w-5 h-5 text-[#15803D] mt-0.5 shrink-0" />
+            ) : isOnline && serverReachable !== false ? (
               <Cloud className="w-5 h-5 text-[#15803D] mt-0.5 shrink-0" />
             ) : (
               <CloudOff className="w-5 h-5 text-[#B45309] mt-0.5 shrink-0" />
@@ -221,16 +264,22 @@ export const SyncDrawer: React.FC<{ open: boolean; onClose: () => void }> = ({ o
             <div>
               <p className="text-sm font-semibold text-[#14201C]">
                 Status:{' '}
-                {!isOnline
-                  ? 'Mode Offline Aktif'
-                  : serverReachable === false
-                  ? 'Server Belum Merespons (Lokal)'
+                {!isOnline || cloudSyncStatus === 'offline'
+                  ? 'Mode Offline (Tersimpan Lokal)'
+                  : cloudSyncStatus === 'saving' || isSyncing
+                  ? 'Menyimpan ke Cloud...'
+                  : cloudSyncStatus === 'saved'
+                  ? 'Tersimpan di Cloud'
+                  : serverReachable === false || cloudSyncStatus === 'local'
+                  ? 'Tersimpan Lokal (Server belum merespons)'
                   : 'Terhubung ke Server (/api/sync)'}
               </p>
               <p className="text-xs text-[#6C7D76] mt-0.5">
-                {pendingSyncCount > 0
-                  ? `${pendingSyncCount} perubahan di offline_queue menunggu dikirim ke server.`
-                  : 'Semua data lokal sudah tersinkronisasi dengan server.'}
+                {pendingSyncCount > 0 && cloudSyncStatus !== 'saved'
+                  ? `${pendingSyncCount} perubahan menunggu dikirim ke Cloud.`
+                  : lastSavedText
+                  ? `Terakhir tersimpan di Cloud: ${lastSavedText}`
+                  : 'Setiap perubahan otomatis disimpan ke LocalStorage & dikirim ke Cloud.'}
               </p>
             </div>
           </div>
@@ -242,7 +291,7 @@ export const SyncDrawer: React.FC<{ open: boolean; onClose: () => void }> = ({ o
             className="px-3.5 py-2 rounded-lg bg-brand hover:bg-brand-hover disabled:opacity-50 text-white text-xs font-medium flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-            Sinkronkan
+            Simpan ke Cloud
           </button>
         </div>
 

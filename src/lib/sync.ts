@@ -389,3 +389,62 @@ export async function pushOfflineQueue(
   }
   return res.json() as Promise<{ status: string; processed?: number; lastSyncedAt?: string }>;
 }
+
+/**
+ * Builds a clean serializable full-state object containing all domain collections
+ * (omitting client-only syncQueue logs) for POST /api/sync { state }.
+ */
+export function buildSyncStatePayload(db: AppDatabase): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    version: db.version,
+    lastSyncedAt: db.lastSyncedAt,
+    settings: db.settings,
+  };
+  const source = db as unknown as Record<string, unknown>;
+  for (const table of ARRAY_SYNC_TABLES) {
+    payload[table] = Array.isArray(source[table]) ? source[table] : [];
+  }
+  return payload;
+}
+
+/**
+ * Computes a deterministic snapshot string of all synced domain collections
+ * (excluding client-only syncQueue and lastSyncedAt metadata) so useEffect
+ * auto-save only triggers on actual data mutations and avoids feedback loops.
+ */
+export function computeSyncSnapshotHash(db: AppDatabase): string {
+  const snapshot: Record<string, unknown> = {
+    settings: db.settings,
+  };
+  const source = db as unknown as Record<string, unknown>;
+  for (const table of ARRAY_SYNC_TABLES) {
+    snapshot[table] = Array.isArray(source[table]) ? source[table] : [];
+  }
+  return JSON.stringify(snapshot);
+}
+
+export async function pushFullState(
+  state: Record<string, unknown>
+): Promise<{ status: string; processed?: number; savedCollections?: number; lastSyncedAt?: string }> {
+  const res = await fetch('/api/sync', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({ state }),
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error('Respons server bukan JSON');
+  }
+  return res.json() as Promise<{
+    status: string;
+    processed?: number;
+    savedCollections?: number;
+    lastSyncedAt?: string;
+  }>;
+}

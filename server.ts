@@ -139,76 +139,133 @@ async function startServer() {
     }
   });
 
-  // POST /api/sync — Apply offline_queue mutations ({ table, action: 'upsert' | 'delete', record })
+  // POST /api/sync — Accept full snapshot ({ state } / { data }) and/or offline_queue ({ queue })
   app.post('/api/sync', (req, res) => {
     try {
-      const body = req.body as { queue?: unknown };
-      if (!body || !Array.isArray(body.queue)) {
-        res.status(400).json({ status: 'error', message: 'Format payload harus berisi array queue.' });
+      const body = req.body as { state?: unknown; data?: unknown; queue?: unknown };
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        res.status(400).json({ status: 'error', message: 'Format payload harus berupa objek JSON.' });
+        return;
+      }
+
+      const rawFullState = body.state ?? body.data;
+      const hasFullState =
+        Boolean(rawFullState) && typeof rawFullState === 'object' && !Array.isArray(rawFullState);
+      const hasQueue = Array.isArray(body.queue);
+
+      if (!hasFullState && !hasQueue) {
+        res.status(400).json({
+          status: 'error',
+          message: 'Format payload harus berisi objek state atau array queue.',
+        });
         return;
       }
 
       serverDb = loadServerDb();
       let processed = 0;
       let skipped = 0;
+      let savedCollections = 0;
 
-      for (const rawItem of body.queue) {
-        if (!rawItem || typeof rawItem !== 'object') {
+      // 1. Save full state snapshot when provided (validated against allowlisted tables)
+      if (hasFullState) {
+        const fullState = rawFullState as Record<string, unknown>;
+        for (const [key, val] of Object.entries(fullState)) {
+          if (val === null || val === undefined || DANGEROUS_KEYS.has(key)) continue;
+
+          if (SINGLETON_TABLES.has(key)) {
+            if (typeof val === 'object' && !Array.isArray(val)) {
+              const cleanObj = sanitizeValue(val) as Record<string, unknown>;
+              const current =
+                serverDb[key] && typeof serverDb[key] === 'object' && !Array.isArray(serverDb[key])
+                  ? (serverDb[key] as Record<string, unknown>)
+                  : {};
+              serverDb[key] = { ...current, ...cleanObj };
+              savedCollections += 1;
+            } else {
+              skipped += 1;
+            }
+            continue;
+          }
+
+          if (ARRAY_TABLES.has(key)) {
+            if (Array.isArray(val)) {
+              serverDb[key] = sanitizeValue(val);
+              savedCollections += 1;
+            } else {
+              skipped += 1;
+            }
+            continue;
+          }
+
+          if (key === 'version' && typeof val === 'number' && Number.isFinite(val)) {
+            serverDb.version = val;
+            continue;
+          }
+
           skipped += 1;
-          continue;
         }
-        const item = rawItem as { table?: unknown; action?: unknown; record?: unknown };
-        const table = typeof item.table === 'string' ? item.table : '';
-        const action = item.action === 'upsert' || item.action === 'delete' ? item.action : null;
+      }
 
-        if (!action || !item.record || typeof item.record !== 'object' || Array.isArray(item.record)) {
-          skipped += 1;
-          continue;
-        }
+      // 2. Also apply incremental offline_queue mutations if included
+      if (hasQueue) {
+        for (const rawItem of body.queue as unknown[]) {
+          if (!rawItem || typeof rawItem !== 'object') {
+            skipped += 1;
+            continue;
+          }
+          const item = rawItem as { table?: unknown; action?: unknown; record?: unknown };
+          const table = typeof item.table === 'string' ? item.table : '';
+          const action = item.action === 'upsert' || item.action === 'delete' ? item.action : null;
 
-        const cleanRecord = sanitizeValue(item.record) as Record<string, unknown>;
+          if (!action || !item.record || typeof item.record !== 'object' || Array.isArray(item.record)) {
+            skipped += 1;
+            continue;
+          }
 
-        if (SINGLETON_TABLES.has(table)) {
-          if (action === 'upsert') {
-            const current =
-              serverDb[table] && typeof serverDb[table] === 'object'
-                ? (serverDb[table] as Record<string, unknown>)
-                : {};
-            serverDb[table] = { ...current, ...cleanRecord };
+          const cleanRecord = sanitizeValue(item.record) as Record<string, unknown>;
+
+          if (SINGLETON_TABLES.has(table)) {
+            if (action === 'upsert') {
+              const current =
+                serverDb[table] && typeof serverDb[table] === 'object'
+                  ? (serverDb[table] as Record<string, unknown>)
+                  : {};
+              serverDb[table] = { ...current, ...cleanRecord };
+              processed += 1;
+            } else {
+              skipped += 1;
+            }
+            continue;
+          }
+
+          if (!ARRAY_TABLES.has(table)) {
+            skipped += 1;
+            continue;
+          }
+
+          const recordId = typeof cleanRecord.id === 'string' ? cleanRecord.id.trim() : '';
+          if (!recordId) {
+            skipped += 1;
+            continue;
+          }
+
+          const rows = Array.isArray(serverDb[table])
+            ? [...(serverDb[table] as Array<Record<string, unknown>>)]
+            : [];
+
+          if (action === 'delete') {
+            serverDb[table] = rows.filter((r) => r.id !== recordId);
             processed += 1;
           } else {
-            skipped += 1;
+            const idx = rows.findIndex((r) => r.id === recordId);
+            if (idx >= 0) {
+              rows[idx] = { ...rows[idx], ...cleanRecord, id: recordId };
+            } else {
+              rows.unshift({ ...cleanRecord, id: recordId });
+            }
+            serverDb[table] = rows;
+            processed += 1;
           }
-          continue;
-        }
-
-        if (!ARRAY_TABLES.has(table)) {
-          skipped += 1;
-          continue;
-        }
-
-        const recordId = typeof cleanRecord.id === 'string' ? cleanRecord.id.trim() : '';
-        if (!recordId) {
-          skipped += 1;
-          continue;
-        }
-
-        const rows = Array.isArray(serverDb[table])
-          ? ([...(serverDb[table] as Array<Record<string, unknown>>)])
-          : [];
-
-        if (action === 'delete') {
-          serverDb[table] = rows.filter((r) => r.id !== recordId);
-          processed += 1;
-        } else {
-          const idx = rows.findIndex((r) => r.id === recordId);
-          if (idx >= 0) {
-            rows[idx] = { ...rows[idx], ...cleanRecord, id: recordId };
-          } else {
-            rows.unshift({ ...cleanRecord, id: recordId });
-          }
-          serverDb[table] = rows;
-          processed += 1;
         }
       }
 
@@ -219,12 +276,13 @@ async function startServer() {
       res.json({
         status: 'synced',
         processed,
+        savedCollections,
         skipped,
         lastSyncedAt: nowIso,
       });
     } catch (err) {
       console.error('[POST /api/sync] error:', err);
-      res.status(500).json({ status: 'error', message: 'Gagal menyinkronkan antrean ke server.' });
+      res.status(500).json({ status: 'error', message: 'Gagal menyinkronkan data ke server.' });
     }
   });
 
