@@ -191,7 +191,9 @@ export const SyncDrawer: React.FC<{ open: boolean; onClose: () => void }> = ({ o
     db,
     isOnline,
     simulatedOffline,
+    serverReachable,
     pendingSyncCount,
+    offlineQueueItems,
     isSyncing,
     toggleSimulatedOffline,
     syncNow,
@@ -205,34 +207,39 @@ export const SyncDrawer: React.FC<{ open: boolean; onClose: () => void }> = ({ o
       open={open}
       onClose={onClose}
       title="Koneksi & Antrean Sinkronisasi"
-      subtitle="Arsitektur Offline-First berbasis IndexedDB & LocalStorage"
+      subtitle="Terhubung ke endpoint /api/sync dengan antrean offline_queue di LocalStorage"
       maxWidth="max-w-xl"
     >
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-[#F6F8F7] border border-[#E1E7E4]">
           <div className="flex items-start gap-3">
-            {isOnline ? (
+            {isOnline && serverReachable !== false ? (
               <Cloud className="w-5 h-5 text-[#15803D] mt-0.5 shrink-0" />
             ) : (
               <CloudOff className="w-5 h-5 text-[#B45309] mt-0.5 shrink-0" />
             )}
             <div>
               <p className="text-sm font-semibold text-[#14201C]">
-                Status: {isOnline ? 'Terhubung (Online)' : 'Mode Offline Aktif'}
+                Status:{' '}
+                {!isOnline
+                  ? 'Mode Offline Aktif'
+                  : serverReachable === false
+                  ? 'Server Belum Merespons (Lokal)'
+                  : 'Terhubung ke Server (/api/sync)'}
               </p>
               <p className="text-xs text-[#6C7D76] mt-0.5">
                 {pendingSyncCount > 0
-                  ? `${pendingSyncCount} perubahan menunggu sinkronisasi otomatis.`
-                  : 'Semua data tersimpan aman dan sudah tersinkronisasi.'}
+                  ? `${pendingSyncCount} perubahan di offline_queue menunggu dikirim ke server.`
+                  : 'Semua data lokal sudah tersinkronisasi dengan server.'}
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            onClick={syncNow}
+            onClick={() => void syncNow()}
             disabled={!isOnline || isSyncing}
-            className="px-3.5 py-2 rounded-lg bg-brand hover:bg-brand-hover disabled:opacity-50 text-white text-xs font-medium flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+            className="px-3.5 py-2 rounded-lg bg-brand hover:bg-brand-hover disabled:opacity-50 text-white text-xs font-medium flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
             Sinkronkan
@@ -258,6 +265,26 @@ export const SyncDrawer: React.FC<{ open: boolean; onClose: () => void }> = ({ o
             {simulatedOffline ? 'Matikan Simulasi Offline' : 'Uji Offline'}
           </button>
         </div>
+
+        {offlineQueueItems.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-[#92400E]">
+              Antrean Pending di LocalStorage (offline_queue: {offlineQueueItems.length})
+            </p>
+            <div className="divide-y divide-[#FDE68A] border border-[#F59E0B]/40 bg-[#FFFBEB] rounded-xl max-h-40 overflow-y-auto">
+              {offlineQueueItems.map((q, idx) => (
+                <div key={`${q.table}-${idx}`} className="px-3.5 py-2 flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-mono text-[#14201C] truncate">
+                    {q.table} · {q.action}
+                  </span>
+                  <span className="font-mono text-[#92400E] shrink-0">
+                    {typeof q.record.id === 'string' ? q.record.id : 'singleton'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="flex items-center justify-between">
           <p className="text-xs font-semibold text-[#4B5B55]">

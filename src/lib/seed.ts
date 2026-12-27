@@ -301,10 +301,11 @@ export function createSeedDatabase(): AppDatabase {
       {
         id: 'usr_admin',
         username: 'admin',
-        password: '123',
+        password: 'admin123',
         nama: 'Administrator TPQ',
         role: 'admin',
         telepon: '081234567890',
+        aktif: true,
       },
       {
         id: 'usr_ust_1',

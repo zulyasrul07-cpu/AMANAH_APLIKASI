@@ -10,7 +10,7 @@ import {
 import { BrandLogo } from '../shared/UiPrimitives';
 
 export const LoginScreen: React.FC = () => {
-  const { db, login, switchDemoUser, isOnline } = useApp();
+  const { db, login, switchDemoUser, isOnline, serverReachable } = useApp();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -32,7 +32,7 @@ export const LoginScreen: React.FC = () => {
     {
       id: 'usr_admin',
       label: 'Admin / Pengelola',
-      sub: 'admin · Dashboard, SPP, Payroll & Excel',
+      sub: 'admin · password default: admin123',
       bg: 'bg-[#E7F4EC]',
       color: 'text-[#0A5828]',
       icon: ShieldCheck,
@@ -128,7 +128,14 @@ export const LoginScreen: React.FC = () => {
                 {s.namaTpq}
               </h1>
               <p className="text-xs text-[#516358] mt-1">
-                Administrasi TPQ &amp; Akademik · {isOnline ? 'Siap Online & Offline' : 'Mode Offline'}
+                Administrasi TPQ &amp; Akademik ·{' '}
+                {!isOnline
+                  ? 'Mode Offline'
+                  : serverReachable === true
+                  ? 'Terhubung ke Server'
+                  : serverReachable === false
+                  ? 'Mode Lokal (Server belum merespons)'
+                  : 'Menghubungkan ke server...'}
               </p>
             </div>
 
@@ -164,7 +171,7 @@ export const LoginScreen: React.FC = () => {
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Password (default demo: 123)"
+                    placeholder="Password (admin: admin123 / demo: 123)"
                     className="w-full h-12 pl-11 pr-11 rounded-2xl bg-[#F8F5EB] border border-[#E4DCCA] text-sm text-[#14251B] placeholder:text-[#86938A] focus:outline-none focus:border-brand focus:bg-white"
                     required
                   />
@@ -219,7 +226,8 @@ export const LoginScreen: React.FC = () => {
                 })}
               </div>
               <p className="text-[11px] text-[#687B70] text-center mt-3">
-                Password semua akun demo: <span className="font-mono font-semibold text-brand">123</span>
+                Akun default admin: <span className="font-mono font-semibold text-brand">admin / admin123</span>
+                {' · '}Demo lainnya: <span className="font-mono font-semibold text-brand">123</span>
               </p>
             </div>
           </div>

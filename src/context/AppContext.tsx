@@ -1,5 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { loadDatabase, resetDatabase, saveDatabase } from '../lib/db';
+import {
+  diffDatabaseChanges,
+  enqueueOfflineItems,
+  fetchServerSync,
+  loadOfflineQueue,
+  mergeServerPayload,
+  pushOfflineQueue,
+  removeSyncedOfflineItems,
+} from '../lib/sync';
+import type { OfflineQueueItem } from '../lib/sync';
 import type {
   AppDatabase,
   PrintDocumentType,
@@ -23,7 +33,9 @@ interface AppContextValue {
   currentUser: UserAccount | null;
   isOnline: boolean;
   simulatedOffline: boolean;
+  serverReachable: boolean | null;
   pendingSyncCount: number;
+  offlineQueueItems: OfflineQueueItem[];
   isSyncing: boolean;
   printDoc: PrintDocumentType | null;
   toasts: ToastMessage[];
@@ -35,7 +47,7 @@ interface AppContextValue {
     queueMeta?: { action: SyncQueueItem['action']; entity: string; summary: string }
   ) => void;
   toggleSimulatedOffline: () => void;
-  syncNow: () => void;
+  syncNow: (options?: { silent?: boolean }) => Promise<void>;
   clearSyncedHistory: () => void;
   openPrint: (doc: PrintDocumentType) => void;
   closePrint: () => void;
@@ -79,6 +91,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [simulatedOffline, setSimulatedOffline] = useState(false);
+  const [serverReachable, setServerReachable] = useState<boolean | null>(null);
+  const [offlineQueueItems, setOfflineQueueItems] = useState<OfflineQueueItem[]>(() =>
+    loadOfflineQueue()
+  );
   const [isSyncing, setIsSyncing] = useState(false);
   const [printDoc, setPrintDoc] = useState<PrintDocumentType | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -113,8 +129,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   const isOnline = browserOnline && !simulatedOffline;
+  const isOnlineRef = useRef(isOnline);
+  isOnlineRef.current = isOnline;
   const dbRef = useRef<AppDatabase | null>(null);
   dbRef.current = db;
+  const syncInFlightRef = useRef(false);
+  const syncTimerRef = useRef<number | null>(null);
 
   const notify = useCallback((text: string, type: ToastMessage['type'] = 'success') => {
     const id = uid('tst');
@@ -128,18 +148,160 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Load offline database on mount
+  const refreshQueueState = useCallback(() => {
+    setOfflineQueueItems(loadOfflineQueue());
+  }, []);
+
+  const pullLatestFromServer = useCallback(async (baseDb?: AppDatabase | null): Promise<boolean> => {
+    const fallback = baseDb || dbRef.current;
+    if (!fallback) return false;
+    try {
+      const payload = await fetchServerSync();
+      if (!payload) {
+        setServerReachable(false);
+        return false;
+      }
+      const merged = mergeServerPayload(payload, fallback);
+      if (!merged) {
+        setServerReachable(false);
+        return false;
+      }
+      setServerReachable(true);
+      dbRef.current = merged;
+      setDb(merged);
+      await saveDatabase(merged);
+      return true;
+    } catch {
+      setServerReachable(false);
+      return false;
+    }
+  }, []);
+
+  const syncNow = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      if (!dbRef.current) return;
+      if (!isOnlineRef.current) {
+        if (!silent) {
+          notify('Tidak dapat sinkronisasi saat offline. Aktifkan koneksi terlebih dahulu.', 'warning');
+        }
+        return;
+      }
+      if (syncInFlightRef.current) return;
+
+      syncInFlightRef.current = true;
+      setIsSyncing(true);
+
+      try {
+        const pendingQueue = loadOfflineQueue();
+        if (pendingQueue.length > 0) {
+          const result = await pushOfflineQueue(pendingQueue);
+          if (result.status === 'synced') {
+            const remaining = removeSyncedOfflineItems(pendingQueue);
+            setOfflineQueueItems(remaining);
+            const nowIso = result.lastSyncedAt || new Date().toISOString();
+            setServerReachable(true);
+
+            // Mark UI log entries synced before pulling fresh data
+            const currentDb = dbRef.current;
+            const withMarkedLog: AppDatabase = currentDb
+              ? {
+                  ...currentDb,
+                  lastSyncedAt: nowIso,
+                  syncQueue: currentDb.syncQueue.map((item) =>
+                    item.synced ? item : { ...item, synced: true, syncedAt: nowIso }
+                  ),
+                }
+              : currentDb!;
+
+            if (withMarkedLog) {
+              dbRef.current = withMarkedLog;
+              setDb(withMarkedLog);
+              await saveDatabase(withMarkedLog);
+            }
+
+            // Reload latest authoritative state from GET /api/sync
+            if (remaining.length === 0) {
+              await pullLatestFromServer(withMarkedLog);
+            }
+
+            if (!silent) {
+              notify(
+                `${pendingQueue.length} perubahan di antrean berhasil dikirim ke server.`,
+                'success'
+              );
+            }
+          } else {
+            setServerReachable(false);
+            if (!silent) {
+              notify('Server belum mengonfirmasi sinkronisasi. Data tetap aman di lokal.', 'warning');
+            }
+          }
+        } else {
+          // No local queue -> pull latest state from GET /api/sync
+          const pulled = await pullLatestFromServer(dbRef.current);
+          if (!silent) {
+            if (pulled) {
+              notify('Data terbaru berhasil dimuat dari server.', 'success');
+            } else {
+              notify('Server /api/sync belum merespons. Menggunakan data lokal.', 'warning');
+            }
+          }
+        }
+      } catch {
+        setServerReachable(false);
+        if (!silent) {
+          notify('Gagal terhubung ke server. Perubahan tetap disimpan di antrean lokal.', 'warning');
+        }
+      } finally {
+        syncInFlightRef.current = false;
+        setIsSyncing(false);
+        refreshQueueState();
+      }
+    },
+    [notify, pullLatestFromServer, refreshQueueState]
+  );
+
+  // Schedule debounced auto-sync when online
+  const scheduleAutoSync = useCallback(() => {
+    if (!isOnlineRef.current) return;
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+    }
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      void syncNow({ silent: true });
+    }, 250);
+  }, [syncNow]);
+
+  // Initial load: hydrate local DB immediately, then GET /api/sync (flushing pending offline_queue first)
   useEffect(() => {
     let active = true;
-    loadDatabase().then((loaded) => {
+    loadDatabase().then(async (loaded) => {
       if (!active) return;
+      dbRef.current = loaded;
       setDb(loaded);
       setReady(true);
+      refreshQueueState();
+
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        const pending = loadOfflineQueue();
+        if (pending.length > 0) {
+          await syncNow({ silent: false });
+        } else {
+          await pullLatestFromServer(loaded);
+        }
+      } else {
+        setServerReachable(false);
+      }
     });
     return () => {
       active = false;
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+      }
     };
-  }, []);
+  }, [pullLatestFromServer, refreshQueueState, syncNow]);
 
   // Dynamic institution theme color CSS vars
   useEffect(() => {
@@ -156,10 +318,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     const handleOnline = () => {
       setBrowserOnline(true);
-      notify('Koneksi internet kembali aktif. Menjalankan sinkronisasi otomatis...', 'info');
+      isOnlineRef.current = !simulatedOffline;
+      if (!simulatedOffline) {
+        notify('Koneksi internet kembali aktif. Menjalankan sinkronisasi otomatis...', 'info');
+        void syncNow({ silent: false });
+      }
     };
     const handleOffline = () => {
       setBrowserOnline(false);
+      isOnlineRef.current = false;
       notify('Mode offline aktif. Perubahan disimpan ke antrean lokal.', 'warning');
     };
     window.addEventListener('online', handleOnline);
@@ -168,10 +335,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [notify]);
+  }, [notify, simulatedOffline, syncNow]);
 
   // Persist helper
   const persistState = useCallback((next: AppDatabase) => {
+    dbRef.current = next;
     setDb(next);
     void saveDatabase(next);
   }, []);
@@ -181,73 +349,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updater: (prev: AppDatabase) => AppDatabase,
       queueMeta?: { action: SyncQueueItem['action']; entity: string; summary: string }
     ) => {
-      setDb((prev) => {
-        if (!prev) return prev;
-        let next = updater(prev);
-        if (queueMeta) {
-          const onlineNow =
-            (typeof navigator !== 'undefined' ? navigator.onLine : true) && !simulatedOffline;
-          const item: SyncQueueItem = {
-            id: uid('sync'),
-            timestamp: new Date().toISOString(),
-            action: queueMeta.action,
-            entity: queueMeta.entity,
-            summary: queueMeta.summary,
-            synced: onlineNow,
-            syncedAt: onlineNow ? new Date().toISOString() : undefined,
-          };
-          next = {
-            ...next,
-            lastSyncedAt: onlineNow ? new Date().toISOString() : next.lastSyncedAt,
-            syncQueue: [item, ...next.syncQueue].slice(0, 80),
-          };
-        }
-        void saveDatabase(next);
-        return next;
-      });
+      const prev = dbRef.current;
+      if (!prev) return;
+      let next = updater(prev);
+
+      // Diff every table change and append { table, action: 'upsert' | 'delete', record } into offline_queue
+      const diffs = diffDatabaseChanges(prev, next);
+      if (diffs.length > 0) {
+        const updatedQueue = enqueueOfflineItems(diffs);
+        setOfflineQueueItems(updatedQueue);
+      }
+
+      if (queueMeta) {
+        const item: SyncQueueItem = {
+          id: uid('sync'),
+          timestamp: new Date().toISOString(),
+          action: queueMeta.action,
+          entity: queueMeta.entity,
+          summary: queueMeta.summary,
+          synced: false,
+        };
+        next = {
+          ...next,
+          syncQueue: [item, ...next.syncQueue].slice(0, 80),
+        };
+      }
+
+      // Save locally first before attempting any server sync
+      dbRef.current = next;
+      setDb(next);
+      void saveDatabase(next);
+
+      if (diffs.length > 0 && isOnlineRef.current) {
+        scheduleAutoSync();
+      }
     },
-    [simulatedOffline]
+    [scheduleAutoSync]
   );
 
-  const syncNow = useCallback(() => {
-    if (!dbRef.current) return;
-    if (!isOnline) {
-      notify('Tidak dapat sinkronisasi saat offline. Aktifkan koneksi terlebih dahulu.', 'warning');
-      return;
-    }
-    const unsyncedCount = dbRef.current.syncQueue.filter((q) => !q.synced).length;
-    if (unsyncedCount === 0) {
-      notify('Semua data lokal sudah tersinkronisasi.', 'info');
-      return;
-    }
-    setIsSyncing(true);
-    window.setTimeout(() => {
-      const nowIso = new Date().toISOString();
-      setDb((prev) => {
-        if (!prev) return prev;
-        const next: AppDatabase = {
-          ...prev,
-          lastSyncedAt: nowIso,
-          syncQueue: prev.syncQueue.map((item) =>
-            item.synced ? item : { ...item, synced: true, syncedAt: nowIso }
-          ),
-        };
-        void saveDatabase(next);
-        return next;
-      });
-      setIsSyncing(false);
-      notify(`${unsyncedCount} perubahan dari antrean offline berhasil disinkronisasi.`, 'success');
-    }, 650);
-  }, [isOnline, notify]);
-
-  // Auto-sync when transitioning back online
+  // Auto-sync when switching from simulated offline back to online
   const prevOnlineRef = useRef(isOnline);
   useEffect(() => {
     if (!prevOnlineRef.current && isOnline && dbRef.current) {
-      const unsynced = dbRef.current.syncQueue.filter((q) => !q.synced).length;
-      if (unsynced > 0) {
-        syncNow();
-      }
+      void syncNow({ silent: false });
     }
     prevOnlineRef.current = isOnline;
   }, [isOnline, syncNow]);
@@ -256,21 +400,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSimulatedOffline((prev) => {
       const next = !prev;
       if (next) {
-        notify('Simulasi Mode Offline diaktifkan. Perubahan akan masuk antrean lokal.', 'warning');
+        notify('Simulasi Mode Offline diaktifkan. Perubahan akan masuk antrean offline_queue.', 'warning');
       } else {
-        notify('Kembali ke Mode Online. Memeriksa antrean sinkronisasi...', 'info');
+        notify('Kembali ke Mode Online. Mengirim antrean offline_queue ke server...', 'info');
       }
       return next;
     });
   }, [notify]);
 
   const clearSyncedHistory = useCallback(() => {
-    updateDb((prev) => ({
-      ...prev,
-      syncQueue: prev.syncQueue.filter((q) => !q.synced),
-    }));
+    setDb((prev) => {
+      if (!prev) return prev;
+      const next = {
+        ...prev,
+        syncQueue: prev.syncQueue.filter((q) => !q.synced),
+      };
+      dbRef.current = next;
+      void saveDatabase(next);
+      return next;
+    });
     notify('Riwayat sinkronisasi selesai dibersihkan.', 'info');
-  }, [updateDb, notify]);
+  }, [notify]);
 
   const login = useCallback(
     (username: string, password: string) => {
@@ -375,16 +525,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const resetAllData = useCallback(async () => {
+    const prev = dbRef.current;
     const fresh = await resetDatabase();
+    if (prev) {
+      const diffs = diffDatabaseChanges(prev, fresh);
+      if (diffs.length > 0) {
+        setOfflineQueueItems(enqueueOfflineItems(diffs));
+      }
+    }
     persistState(fresh);
+    if (isOnlineRef.current) {
+      scheduleAutoSync();
+    }
     notify('Data demo berhasil dikembalikan ke kondisi awal.', 'info');
-  }, [persistState, notify]);
+  }, [persistState, notify, scheduleAutoSync]);
 
   const rawCurrentUser =
     db && currentUserId ? db.users.find((u) => u.id === currentUserId) ?? null : null;
   const currentUser = rawCurrentUser && rawCurrentUser.aktif !== false ? rawCurrentUser : null;
 
-  const pendingSyncCount = db ? db.syncQueue.filter((q) => !q.synced).length : 0;
+  const pendingSyncCount = offlineQueueItems.length;
 
   return (
     <AppContext.Provider
@@ -394,7 +554,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentUser,
         isOnline,
         simulatedOffline,
+        serverReachable,
         pendingSyncCount,
+        offlineQueueItems,
         isSyncing,
         printDoc,
         toasts,
