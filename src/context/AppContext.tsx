@@ -3,9 +3,10 @@ import { loadDatabase, resetDatabase, saveDatabase } from '../lib/db';
 import {
   diffDatabaseChanges,
   enqueueOfflineItems,
+  enqueueOfflineItemsOnce,
   fetchServerSync,
   loadOfflineQueue,
-  mergeServerPayload,
+  mergeServerPayloadWithBackfill,
   pushOfflineQueue,
   removeSyncedOfflineItems,
 } from '../lib/sync';
@@ -161,15 +162,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setServerReachable(false);
         return false;
       }
-      const merged = mergeServerPayload(payload, fallback);
-      if (!merged) {
+      const result = mergeServerPayloadWithBackfill(payload, fallback);
+      if (!result) {
         setServerReachable(false);
         return false;
       }
       setServerReachable(true);
-      dbRef.current = merged;
-      setDb(merged);
-      await saveDatabase(merged);
+      dbRef.current = result.db;
+      setDb(result.db);
+      await saveDatabase(result.db);
+
+      // Automatically queue any local/default collections that were empty or missing on the server
+      // so they will be uploaded on the next sync (deduplicated to avoid repeated queue growth).
+      if (result.backfillItems.length > 0) {
+        const nextQueue = enqueueOfflineItemsOnce(result.backfillItems);
+        setOfflineQueueItems(nextQueue);
+      }
       return true;
     } catch {
       setServerReachable(false);

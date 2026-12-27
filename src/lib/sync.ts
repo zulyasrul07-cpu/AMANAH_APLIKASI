@@ -207,23 +207,60 @@ const SNAKE_TABLE_ALIASES: Array<[string, SyncTableName]> = [
   ['raport', 'nilaiUjian'],
 ];
 
-export function mergeServerPayload(
+export function enqueueOfflineItemsOnce(items: OfflineQueueItem[]): OfflineQueueItem[] {
+  if (items.length === 0) return loadOfflineQueue();
+  const existing = loadOfflineQueue();
+  const seen = new Set(
+    existing.map((it) => {
+      const id = typeof it.record.id === 'string' ? it.record.id : '__singleton__';
+      return `${it.table}::${it.action}::${id}`;
+    })
+  );
+  const toAdd: OfflineQueueItem[] = [];
+  for (const item of items) {
+    const id = typeof item.record.id === 'string' ? item.record.id : '__singleton__';
+    const key = `${item.table}::${item.action}::${id}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      toAdd.push(item);
+    }
+  }
+  if (toAdd.length === 0) return existing;
+  const merged = [...existing, ...toAdd];
+  saveOfflineQueue(merged);
+  return merged;
+}
+
+function isNonEmptyObject(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val) && Object.keys(val as Record<string, unknown>).length > 0;
+}
+
+function isNonEmptyArray(val: unknown): val is Array<unknown> {
+  return Array.isArray(val) && val.length > 0;
+}
+
+export interface MergeSyncResult {
+  db: AppDatabase;
+  backfillItems: OfflineQueueItem[];
+}
+
+export function mergeServerPayloadWithBackfill(
   payload: unknown,
   fallback: AppDatabase
-): AppDatabase | null {
+): MergeSyncResult | null {
   if (!payload || typeof payload !== 'object') return null;
   const rawObj = payload as Record<string, unknown>;
   const source =
-    rawObj.data && typeof rawObj.data === 'object'
+    rawObj.data && typeof rawObj.data === 'object' && !Array.isArray(rawObj.data)
       ? (rawObj.data as Record<string, unknown>)
       : rawObj;
 
-  const hasAnyTable =
-    Boolean(source.settings) ||
-    Array.isArray(source.lembaga) ||
-    ARRAY_SYNC_TABLES.some((t) => Array.isArray(source[t])) ||
-    SNAKE_TABLE_ALIASES.some(([alias]) => Array.isArray(source[alias]));
-  if (!hasAnyTable) return null;
+  const hasAnyKnownKey =
+    'settings' in source ||
+    'lembaga' in source ||
+    ARRAY_SYNC_TABLES.some((t) => t in source) ||
+    SNAKE_TABLE_ALIASES.some(([alias]) => alias in source);
+  if (!hasAnyKnownKey) return null;
 
   const merged: AppDatabase = {
     ...fallback,
@@ -242,36 +279,82 @@ export function mergeServerPayload(
     syncQueue: fallback.syncQueue || [],
   };
 
-  if (source.settings && typeof source.settings === 'object') {
-    merged.settings = { ...fallback.settings, ...(source.settings as Record<string, unknown>) };
-  } else if (Array.isArray(source.lembaga) && source.lembaga.length > 0 && typeof source.lembaga[0] === 'object') {
-    merged.settings = { ...fallback.settings, ...(source.lembaga[0] as Record<string, unknown>) };
+  const backfillItems: OfflineQueueItem[] = [];
+
+  // Singleton: settings (or lembaga[0] alias) — only overwrite if server sends a non-empty object
+  if (isNonEmptyObject(source.settings)) {
+    merged.settings = { ...fallback.settings, ...source.settings };
+  } else if (isNonEmptyArray(source.lembaga) && isNonEmptyObject(source.lembaga[0])) {
+    merged.settings = { ...fallback.settings, ...source.lembaga[0] };
+  } else if (isNonEmptyObject(fallback.settings)) {
+    merged.settings = fallback.settings;
+    backfillItems.push({
+      table: 'settings',
+      action: 'upsert',
+      record: fallback.settings as unknown as Record<string, unknown>,
+    });
+  }
+
+  // Reverse alias lookup so every table checks both camelCase and snake_case keys
+  const aliasByTarget = new Map<SyncTableName, string>();
+  for (const [alias, target] of SNAKE_TABLE_ALIASES) {
+    aliasByTarget.set(target, alias);
   }
 
   const mutable = merged as unknown as Record<string, unknown>;
+  const fallbackMutable = fallback as unknown as Record<string, unknown>;
+
   for (const table of ARRAY_SYNC_TABLES) {
-    if (Array.isArray(source[table])) {
+    const alias = aliasByTarget.get(table);
+    const rawPrimary = source[table];
+    const rawAlias = alias ? source[alias] : undefined;
+    const serverRows = isNonEmptyArray(rawPrimary)
+      ? rawPrimary
+      : isNonEmptyArray(rawAlias)
+      ? rawAlias
+      : null;
+
+    if (serverRows) {
       if (table === 'users') {
-        mutable[table] = (source[table] as Array<Record<string, unknown>>)
+        mutable[table] = (serverRows as Array<Record<string, unknown>>)
           .filter((r) => r && typeof r === 'object')
           .map((r, i) => normalizeUserRow(r, i));
       } else if (table === 'santri' || table === 'ustadz' || table === 'kelas' || table === 'wali') {
-        mutable[table] = (source[table] as Array<Record<string, unknown>>)
+        mutable[table] = (serverRows as Array<Record<string, unknown>>)
           .filter((r) => r && typeof r === 'object')
           .map((r, i) => normalizeNamedRow(r, table, i));
       } else {
-        mutable[table] = source[table];
+        mutable[table] = serverRows;
+      }
+    } else {
+      // Server collection is empty or undefined -> keep local/default data & queue it for next sync
+      const localRows = fallbackMutable[table];
+      if (isNonEmptyArray(localRows)) {
+        mutable[table] = localRows;
+        for (const row of localRows) {
+          if (row && typeof row === 'object' && !Array.isArray(row)) {
+            const rec = row as Record<string, unknown>;
+            if (typeof rec.id === 'string' && rec.id.trim()) {
+              backfillItems.push({
+                table,
+                action: 'upsert',
+                record: rec,
+              });
+            }
+          }
+        }
       }
     }
   }
 
-  for (const [alias, target] of SNAKE_TABLE_ALIASES) {
-    if (!Array.isArray(source[target]) && Array.isArray(source[alias])) {
-      mutable[target] = source[alias];
-    }
-  }
+  return { db: merged, backfillItems };
+}
 
-  return merged;
+export function mergeServerPayload(
+  payload: unknown,
+  fallback: AppDatabase
+): AppDatabase | null {
+  return mergeServerPayloadWithBackfill(payload, fallback)?.db ?? null;
 }
 
 export async function fetchServerSync(): Promise<unknown | null> {
