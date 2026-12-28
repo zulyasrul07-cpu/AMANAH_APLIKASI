@@ -6,6 +6,41 @@ const DB_VERSION = 1;
 const STORE_NAME = 'app_state';
 const RECORD_KEY = 'main';
 const LS_FALLBACK_KEY = 'si_tpq_offline_state_v1';
+const DB_INITIALIZED_KEY = 'si_tpq_db_initialized_v1';
+
+export function isDatabaseInitialized(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(DB_INITIALIZED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function markDatabaseInitialized(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DB_INITIALIZED_KEY, 'true');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function hasRealRecords(db: AppDatabase | null | undefined): boolean {
+  if (!db) return false;
+  return (
+    (Array.isArray(db.santri) && db.santri.length > 0) ||
+    (Array.isArray(db.ustadz) && db.ustadz.length > 0) ||
+    (Array.isArray(db.kelas) && db.kelas.length > 0) ||
+    (Array.isArray(db.wali) && db.wali.length > 0) ||
+    (Array.isArray(db.kas) && db.kas.length > 0) ||
+    (Array.isArray(db.tagihan) && db.tagihan.length > 0) ||
+    (Array.isArray(db.absensiSantri) && db.absensiSantri.length > 0) ||
+    (Array.isArray(db.setoran) && db.setoran.length > 0) ||
+    (Array.isArray(db.users) && db.users.length > 1) ||
+    Boolean(db.lastSyncedAt)
+  );
+}
 
 function openIndexedDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -60,6 +95,33 @@ function openIndexedDB(): Promise<IDBDatabase> {
   });
 }
 
+export function createEmptyDatabase(): AppDatabase {
+  const blank = createSeedDatabase();
+  return {
+    ...blank,
+    santri: [],
+    ustadz: [],
+    kelas: [],
+    wali: [],
+    tagihan: [],
+    kas: [],
+    absensiSantri: [],
+    absensiUstadz: [],
+    setoran: [],
+    nilaiUjian: [],
+    mutabaah: [],
+    payroll: [],
+    pengumuman: [],
+    mapel: [],
+    kalenderPendidikan: [],
+    komponenNilai: [],
+    nilaiKomponen: [],
+    sharedReports: [],
+    users: blank.users.filter((u) => u.role === 'admin'),
+    syncQueue: [],
+  };
+}
+
 export async function loadDatabase(): Promise<AppDatabase> {
   // Try IndexedDB first
   try {
@@ -73,6 +135,9 @@ export async function loadDatabase(): Promise<AppDatabase> {
     });
     idb.close();
     if (record && record.settings && Array.isArray(record.santri)) {
+      if (hasRealRecords(record)) {
+        markDatabaseInitialized();
+      }
       return record;
     }
   } catch {
@@ -85,6 +150,9 @@ export async function loadDatabase(): Promise<AppDatabase> {
     if (raw) {
       const parsed = JSON.parse(raw) as AppDatabase;
       if (parsed && parsed.settings && Array.isArray(parsed.santri)) {
+        if (hasRealRecords(parsed)) {
+          markDatabaseInitialized();
+        }
         return parsed;
       }
     }
@@ -92,13 +160,14 @@ export async function loadDatabase(): Promise<AppDatabase> {
     // Ignore corrupt localStorage
   }
 
-  // Initialize fresh seed
-  const seed = createSeedDatabase();
-  await saveDatabase(seed);
-  return seed;
+  // Return an empty shell so GET /api/sync can hydrate real server data first without ever injecting dummy rows
+  return createEmptyDatabase();
 }
 
 export async function saveDatabase(db: AppDatabase): Promise<void> {
+  if (hasRealRecords(db)) {
+    markDatabaseInitialized();
+  }
   // Mirror to LocalStorage for instant recovery (strip error silently if quota exceeded)
   try {
     window.localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(db));
@@ -123,6 +192,7 @@ export async function saveDatabase(db: AppDatabase): Promise<void> {
 
 export async function resetDatabase(): Promise<AppDatabase> {
   const seed = createSeedDatabase();
+  markDatabaseInitialized();
   await saveDatabase(seed);
   return seed;
 }

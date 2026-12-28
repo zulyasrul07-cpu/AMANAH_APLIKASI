@@ -1,5 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { loadDatabase, resetDatabase, saveDatabase } from '../lib/db';
+import {
+  createEmptyDatabase,
+  hasRealRecords,
+  isDatabaseInitialized,
+  loadDatabase,
+  markDatabaseInitialized,
+  resetDatabase,
+  saveDatabase,
+} from '../lib/db';
 import { createSeedDatabase } from '../lib/seed';
 import {
   ARRAY_SYNC_TABLES,
@@ -50,7 +58,6 @@ interface AppContextValue {
   printDoc: PrintDocumentType | null;
   toasts: ToastMessage[];
   login: (username: string, password: string) => { ok: boolean; error?: string };
-  switchDemoUser: (userId: string) => void;
   logout: () => void;
   updateDb: (
     updater: (prev: AppDatabase) => AppDatabase,
@@ -88,12 +95,19 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 function fillEmptyWithSeed(current: AppDatabase): { db: AppDatabase; seeded: boolean } {
+  // Never inject dummy/seed data if the database has already been initialized or contains real records
+  if (isDatabaseInitialized() || hasRealRecords(current)) {
+    markDatabaseInitialized();
+    return { db: current, seeded: false };
+  }
+
   const needsSeed =
     !Array.isArray(current.santri) ||
     current.santri.length === 0 ||
     !Array.isArray(current.kelas) ||
     current.kelas.length === 0;
   if (!needsSeed) {
+    markDatabaseInitialized();
     return { db: current, seeded: false };
   }
 
@@ -115,6 +129,7 @@ function fillEmptyWithSeed(current: AppDatabase): { db: AppDatabase; seeded: boo
     }
   }
 
+  markDatabaseInitialized();
   return { db: next, seeded: true };
 }
 
@@ -356,16 +371,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const bootFallbackTimer = window.setTimeout(() => {
       if (!active || bootCompleted) return;
       bootCompleted = true;
-      const fallbackSeed = createSeedDatabase();
-      dbRef.current = fallbackSeed;
-      setDb(fallbackSeed);
+      // Do NOT mark or push dummy data from the fallback timer — only provide a safe in-memory state
+      // so a slow storage read can never overwrite real server/local data.
+      if (!dbRef.current) {
+        const safeState = createEmptyDatabase();
+        dbRef.current = safeState;
+        setDb(safeState);
+      }
       setReady(true);
       setCloudSyncStatus('local');
-      hydratedRef.current = true;
     }, 2000);
 
     loadDatabase()
-      .catch(() => createSeedDatabase())
+      .catch(() => createEmptyDatabase())
       .then(async (loaded) => {
         if (!active) return;
         bootCompleted = true;
@@ -407,8 +425,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               const merged = mergeServerPayloadWithBackfill(serverPayload, loaded);
               if (merged) {
                 candidateDb = merged.db;
+                if (hasRealRecords(merged.db)) {
+                  markDatabaseInitialized();
+                }
                 setServerReachable(true);
-                if (merged.backfillItems.length > 0) {
+                if (merged.backfillItems.length > 0 && hasRealRecords(loaded)) {
                   shouldPushInitialState = true;
                   setOfflineQueueItems(enqueueOfflineItemsOnce(merged.backfillItems));
                 }
@@ -642,26 +663,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [db, notify]
   );
 
-  const switchDemoUser = useCallback(
-    (userId: string) => {
-      if (!db) return;
-      const found = db.users.find((u) => u.id === userId);
-      if (!found) return;
-      if (found.aktif === false) {
-        notify('Akun ini sedang dinonaktifkan oleh Admin TPQ.', 'error');
-        return;
-      }
-      setCurrentUserId(found.id);
-      try {
-        window.localStorage.setItem(SESSION_KEY, found.id);
-      } catch {
-        // ignore
-      }
-      notify(`Masuk sebagai ${found.nama}`, 'info');
-    },
-    [db, notify]
-  );
-
   const logout = useCallback(() => {
     setCurrentUserId(null);
     setPrintDoc(null);
@@ -761,7 +762,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         printDoc,
         toasts,
         login,
-        switchDemoUser,
         logout,
         updateDb,
         toggleSimulatedOffline,

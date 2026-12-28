@@ -11,7 +11,6 @@ import {
   Globe,
   Link2,
   Printer,
-  RotateCcw,
   Save,
   Share2,
   Upload,
@@ -945,7 +944,7 @@ const THEME_PRESETS = [
 ];
 
 export const AdminSettings: React.FC = () => {
-  const { db, updateDb, resetAllData, notify } = useApp();
+  const { db, updateDb, notify } = useApp();
   const [form, setForm] = useState(db?.settings || null);
 
   React.useEffect(() => {
@@ -998,14 +997,6 @@ export const AdminSettings: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void resetAllData()}
-            className="px-4 py-2 rounded-full border border-[#DDD5BF] bg-white hover:border-[#DC2626] hover:text-[#DC2626] text-xs font-medium text-[#485C50] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset Data Demo
-          </button>
           <button
             type="submit"
             className="px-5 py-2 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"

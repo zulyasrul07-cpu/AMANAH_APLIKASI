@@ -41,7 +41,7 @@ const MOBILE_TABS = [
 ] as const;
 
 export const AdminShell: React.FC = () => {
-  const { db, currentUser, logout, switchDemoUser } = useApp();
+  const { db, currentUser, logout } = useApp();
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
@@ -104,30 +104,11 @@ export const AdminShell: React.FC = () => {
         })}
       </nav>
 
-      <div className="p-3 border-t border-[#E6DFCD] space-y-2.5 bg-[#FBF8EF]">
-        <div className="px-2">
-          <p className="text-[11px] text-[#687B70] mb-1.5 font-medium">Pindah Peran Demo</p>
-          <div className="flex gap-1.5">
-            <button
-              type="button"
-              onClick={() => switchDemoUser('usr_ust_1')}
-              className="flex-1 py-1.5 rounded-full bg-white border border-[#E6DFCD] hover:border-brand text-[11px] font-semibold text-[#14251B]"
-            >
-              Ustadz
-            </button>
-            <button
-              type="button"
-              onClick={() => switchDemoUser('usr_wali_1')}
-              className="flex-1 py-1.5 rounded-full bg-white border border-[#E6DFCD] hover:border-brand text-[11px] font-semibold text-[#14251B]"
-            >
-              Wali
-            </button>
-          </div>
-        </div>
+      <div className="p-3 border-t border-[#E6DFCD] bg-[#FBF8EF]">
         <button
           type="button"
           onClick={logout}
-          className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-full text-xs font-semibold text-[#DC2626] bg-[#FEF2F2] hover:bg-[#FEE2E2]"
+          className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-full text-xs font-semibold text-[#DC2626] bg-[#FEF2F2] hover:bg-[#FEE2E2] cursor-pointer"
         >
           <LogOut className="w-4 h-4" />
           Keluar

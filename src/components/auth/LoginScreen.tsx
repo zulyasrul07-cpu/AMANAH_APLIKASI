@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, BookOpen, Eye, EyeOff, Lock, ShieldCheck, User, Users } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Lock, User } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
   GoldCornerOrnament,
@@ -10,7 +10,7 @@ import {
 import { BrandLogo } from '../shared/UiPrimitives';
 
 export const LoginScreen: React.FC = () => {
-  const { db, login, switchDemoUser, isOnline, serverReachable } = useApp();
+  const { db, login, isOnline, serverReachable } = useApp();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -24,7 +24,6 @@ export const LoginScreen: React.FC = () => {
     kota: '',
     logoDataUrl: '',
   };
-  const users = Array.isArray(db?.users) ? db.users : [];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,41 +33,6 @@ export const LoginScreen: React.FC = () => {
       setError(res.error);
     }
   };
-
-  const demoAccounts = [
-    {
-      id: 'usr_admin',
-      label: 'Admin / Pengelola',
-      sub: 'admin · password default: admin123',
-      bg: 'bg-[#E7F4EC]',
-      color: 'text-[#0A5828]',
-      icon: ShieldCheck,
-    },
-    {
-      id: 'usr_ust_1',
-      label: 'Ustadz Ahmad Fauzi',
-      sub: 'ustadz.ahmad · Absensi QR, Setoran & Raport',
-      bg: 'bg-[#E6F0FC]',
-      color: 'text-[#2563EB]',
-      icon: BookOpen,
-    },
-    {
-      id: 'usr_ust_2',
-      label: 'Ustadzah Fatimah',
-      sub: 'ustadzah.fatimah · Kelas Iqra’ & Sesi Badal',
-      bg: 'bg-[#EFEAFB]',
-      color: 'text-[#7C3AED]',
-      icon: BookOpen,
-    },
-    {
-      id: 'usr_wali_1',
-      label: 'Wali Murid — Bapak Hendra',
-      sub: 'wali.hendra · Pantau 2 anak (Rayyan & Aisyah)',
-      bg: 'bg-[#FDF4DC]',
-      color: 'text-[#B5891B]',
-      icon: Users,
-    },
-  ];
 
   return (
     <div className="min-h-screen bg-[#F8F5EB] grid lg:grid-cols-12 items-stretch">
@@ -164,7 +128,7 @@ export const LoginScreen: React.FC = () => {
                     autoComplete="username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Username (mis: admin / wali.hendra)"
+                    placeholder="Masukkan username"
                     className="w-full h-12 pl-11 pr-4 rounded-2xl bg-[#F8F5EB] border border-[#E4DCCA] text-sm text-[#14251B] placeholder:text-[#86938A] focus:outline-none focus:border-brand focus:bg-white"
                     required
                   />
@@ -178,7 +142,7 @@ export const LoginScreen: React.FC = () => {
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Password (admin: admin123 / demo: 123)"
+                    placeholder="Masukkan password"
                     className="w-full h-12 pl-11 pr-11 rounded-2xl bg-[#F8F5EB] border border-[#E4DCCA] text-sm text-[#14251B] placeholder:text-[#86938A] focus:outline-none focus:border-brand focus:bg-white"
                     required
                   />
@@ -202,39 +166,9 @@ export const LoginScreen: React.FC = () => {
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </form>
-            </div>
 
-            {/* Akses Cepat Demo */}
-            <div className="mt-6">
-              <p className="text-xs font-semibold text-[#485C50] text-center mb-3">
-                Akses Cepat Demo (Ganti Peran)
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {demoAccounts.map((acc) => {
-                  const account = users.find((u) => u.id === acc.id);
-                  if (!account || account.aktif === false) return null;
-                  const Icon = acc.icon;
-                  return (
-                    <button
-                      key={acc.id}
-                      type="button"
-                      onClick={() => switchDemoUser(acc.id)}
-                      className="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl bg-white border border-[#E6DFCD] hover:border-brand hover:bg-[#FCF9F0] text-left min-h-[54px] islamic-card-shadow cursor-pointer"
-                    >
-                      <div className={`w-9 h-9 rounded-xl ${acc.bg} ${acc.color} flex items-center justify-center shrink-0`}>
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-[#14251B] truncate">{acc.label}</p>
-                        <p className="text-[10.5px] text-[#687B70] truncate">{acc.sub}</p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="text-[11px] text-[#687B70] text-center mt-3">
-                Akun default admin: <span className="font-mono font-semibold text-brand">admin / admin123</span>
-                {' · '}Demo lainnya: <span className="font-mono font-semibold text-brand">123</span>
+              <p className="text-[11px] text-[#687B70] text-center mt-5 leading-relaxed">
+                Gunakan username dan password resmi yang terdaftar pada lembaga. Hubungi Admin TPQ jika mengalami kendala masuk.
               </p>
             </div>
           </div>
