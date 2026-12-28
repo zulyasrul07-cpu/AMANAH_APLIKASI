@@ -34,6 +34,8 @@ export interface InstitutionSettings {
   nipKepala: string;
   logoDataUrl: string;
   ttdKepalaDataUrl: string;
+  stempelDataUrl?: string;
+  sertifikatFrameUrl?: string;
   warnaTema: string;
   nominalSppDefault: number;
   honorPerSesi: number;

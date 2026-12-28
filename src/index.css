@@ -144,6 +144,28 @@
   }
 }
 
+.font-serif-cert {
+  font-family: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+}
+
+/* Graduation Certificate fixed A4 Landscape sheet (297mm x 210mm) */
+.cert-sheet {
+  width: 297mm;
+  height: 210mm;
+  padding: 12mm;
+  box-sizing: border-box;
+  background: #FFFEFA;
+  position: relative;
+  overflow: hidden;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+@page cert-landscape {
+  size: A4 landscape;
+  margin: 0;
+}
+
 /* Print Layout — Formal Institutional Documents */
 @media print {
   @page {
@@ -154,6 +176,8 @@
   body {
     background: #FFFFFF !important;
     color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -185,6 +209,30 @@
     box-shadow: none !important;
     border-radius: 0 !important;
     background: #FFFFFF !important;
+  }
+
+  .cert-print-page {
+    page: cert-landscape;
+    width: 297mm !important;
+    height: 210mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .cert-sheet {
+    width: 297mm !important;
+    height: 210mm !important;
+    padding: 12mm !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+    background: #FFFEFA !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   .id-card-grid {

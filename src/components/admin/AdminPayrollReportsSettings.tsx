@@ -957,21 +957,42 @@ export const AdminSettings: React.FC = () => {
 
   const handleImageUpload = (
     e: React.ChangeEvent<HTMLInputElement>,
-    field: 'logoDataUrl' | 'ttdKepalaDataUrl'
+    field: 'logoDataUrl' | 'ttdKepalaDataUrl' | 'stempelDataUrl' | 'sertifikatFrameUrl'
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 1024 * 1024 * 3) {
+      notify('Ukuran file gambar maksimal 3 MB.', 'warning');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
+      if (typeof reader.result === 'string' && reader.result.startsWith('data:image/')) {
         setForm({ ...form, [field]: reader.result });
       }
     };
     reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const isSafeFrameInputUrl = (url: string): boolean => {
+    const trimmed = url.trim();
+    if (!trimmed) return true;
+    if (trimmed.startsWith('data:image/') || trimmed.startsWith('/')) return true;
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch {
+      return false;
+    }
   };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (form.sertifikatFrameUrl && !isSafeFrameInputUrl(form.sertifikatFrameUrl)) {
+      notify('URL bingkai sertifikat harus diawali https:// atau http://.', 'error');
+      return;
+    }
     updateDb(
       (prev) => ({
         ...prev,
@@ -1177,6 +1198,83 @@ export const AdminSettings: React.FC = () => {
                 />
               </label>
             </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="font-medium text-[#4B5B55]">Stempel Resmi TPQ (Sertifikat)</p>
+            <div className="flex items-center gap-3">
+              <div className="w-16 h-16 rounded-xl border border-[#E1E7E4] bg-white flex items-center justify-center p-1">
+                {form.stempelDataUrl ? (
+                  <img
+                    src={form.stempelDataUrl}
+                    alt="Preview Stempel"
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <span className="text-[10px] text-[#94A39D] text-center">Belum ada</span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="px-3.5 py-2 rounded-lg border border-[#D4DDD8] hover:border-brand cursor-pointer inline-flex items-center gap-1.5 font-medium text-[#14201C]">
+                  <Upload className="w-3.5 h-3.5" />
+                  Upload Stempel
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(e) => handleImageUpload(e, 'stempelDataUrl')}
+                    className="hidden"
+                  />
+                </label>
+                {form.stempelDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, stempelDataUrl: '' })}
+                    className="px-2.5 py-2 rounded-lg border border-[#FECACA] text-[#DC2626] font-medium cursor-pointer"
+                  >
+                    Hapus
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="font-medium text-[#4B5B55]">Frame Sertifikat Kustom (Opsional)</p>
+            <p className="text-[11px] text-[#687B70]">
+              Impor PNG bingkai transparan dari PC atau tempel URL internet (https://...).
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="px-3.5 py-2 rounded-lg border border-[#D4DDD8] hover:border-brand cursor-pointer inline-flex items-center gap-1.5 font-medium text-[#14201C]">
+                <Upload className="w-3.5 h-3.5" />
+                Import dari PC
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  onChange={(e) => handleImageUpload(e, 'sertifikatFrameUrl')}
+                  className="hidden"
+                />
+              </label>
+              {form.sertifikatFrameUrl && (
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, sertifikatFrameUrl: '' })}
+                  className="px-2.5 py-2 rounded-lg border border-[#FECACA] text-[#DC2626] font-medium cursor-pointer"
+                >
+                  Hapus Frame
+                </button>
+              )}
+            </div>
+            <input
+              type="url"
+              value={form.sertifikatFrameUrl?.startsWith('data:') ? '' : form.sertifikatFrameUrl || ''}
+              onChange={(e) => setForm({ ...form, sertifikatFrameUrl: e.target.value })}
+              placeholder={
+                form.sertifikatFrameUrl?.startsWith('data:')
+                  ? 'Frame dari file PC sedang aktif'
+                  : 'Atau masukkan URL gambar frame (https://...)'
+              }
+              className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8] text-xs focus:outline-none focus:border-brand"
+            />
           </div>
         </div>
 

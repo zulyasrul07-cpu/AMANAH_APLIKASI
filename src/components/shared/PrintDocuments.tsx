@@ -1,5 +1,5 @@
-import React from 'react';
-import { Printer, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { ImagePlus, Link2, Printer, Trash2, Upload, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -10,6 +10,83 @@ import {
   hitungPredikat,
   todayISO,
 } from '../../lib/utils';
+
+function isSafeImageSrc(url: string | undefined): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('data:image/')) return true;
+  if (trimmed.startsWith('/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+const CertificateCornerOrnament: React.FC<{
+  className?: string;
+  primaryColor: string;
+  goldColor?: string;
+}> = ({ className = '', primaryColor, goldColor = '#d97706' }) => (
+  <svg
+    viewBox="0 0 120 120"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    {/* Outer ornate L-frame lines */}
+    <path
+      d="M4 114V18C4 10.268 10.268 4 18 4H114"
+      stroke={primaryColor}
+      strokeWidth="3.5"
+      strokeLinecap="round"
+    />
+    <path
+      d="M12 102V22C12 16.477 16.477 12 22 12H102"
+      stroke={goldColor}
+      strokeWidth="1.8"
+      strokeLinecap="round"
+    />
+    {/* Islamic geometric diamond & rosette flourish */}
+    <path
+      d="M22 22L38 22L38 38L22 38Z"
+      fill={primaryColor}
+      fillOpacity="0.12"
+      stroke={goldColor}
+      strokeWidth="1.6"
+    />
+    <path
+      d="M30 16L44 30L30 44L16 30Z"
+      fill={goldColor}
+      fillOpacity="0.18"
+      stroke={primaryColor}
+      strokeWidth="1.5"
+    />
+    <circle cx="30" cy="30" r="4.5" fill={goldColor} />
+    <circle cx="30" cy="30" r="2" fill={primaryColor} />
+    {/* Graceful arabesque curls along top & left */}
+    <path
+      d="M44 20C54 20 58 12 68 12C76 12 80 18 88 18"
+      stroke={goldColor}
+      strokeWidth="1.6"
+      strokeLinecap="round"
+    />
+    <path
+      d="M20 44C20 54 12 58 12 68C12 76 18 80 18 88"
+      stroke={goldColor}
+      strokeWidth="1.6"
+      strokeLinecap="round"
+    />
+    {/* Small accent dots */}
+    <circle cx="52" cy="24" r="2" fill={primaryColor} />
+    <circle cx="24" cy="52" r="2" fill={primaryColor} />
+    <circle cx="96" cy="12" r="2.2" fill={goldColor} />
+    <circle cx="12" cy="96" r="2.2" fill={goldColor} />
+    <path d="M12 12L21 21" stroke={primaryColor} strokeWidth="1.5" strokeLinecap="round" />
+  </svg>
+);
 
 const KopSurat: React.FC = () => {
   const { db } = useApp();
@@ -454,59 +531,285 @@ const DocumentBody: React.FC = () => {
     const nilai = db.nilaiUjian.find(
       (n) => n.santriId === printDoc.santriId && n.semester === printDoc.semester
     );
+    const setoranLogs = db.setoran.filter((l) => l.santriId === printDoc.santriId);
+    const avgSetoran =
+      setoranLogs.length > 0
+        ? Math.round(setoranLogs.reduce((acc, l) => acc + l.rataRata, 0) / setoranLogs.length)
+        : 0;
+    const nilaiRata = nilai
+      ? Math.round(
+          ((avgSetoran || nilai.ujianBulanan || 0) * 0.35 +
+            (nilai.ujianBulanan ?? 0) * 0.25 +
+            (nilai.ujianSemester ?? 0) * 0.4)
+        )
+      : avgSetoran;
+    const predikatLabel = nilaiRata > 0 ? hitungPredikat(nilaiRata) : nilai ? hitungPredikat(nilai.ujianSemester) : 'Jayyid';
+
     if (!santri) return <p className="text-xs">Data santri tidak ditemukan.</p>;
 
+    const primaryColor = s.warnaTema || '#065f46';
+    const goldColor = '#d97706';
+    const customFrame = isSafeImageSrc(s.sertifikatFrameUrl) ? s.sertifikatFrameUrl?.trim() : '';
+    const customStamp = isSafeImageSrc(s.stempelDataUrl) ? s.stempelDataUrl?.trim() : '';
+    const ttlParts = [
+      santri.tempatLahir?.trim(),
+      santri.tanggalLahir ? formatTanggalIndo(santri.tanggalLahir) : '',
+    ].filter(Boolean);
+    const ttlText = ttlParts.join(', ');
+    const tanggalTerbit = formatTanggalIndo(nilai?.tanggalLulus || todayISO());
+
     return (
-      <div
-        className="print-sheet text-[#14201C] p-6 border-4 border-double rounded-lg"
-        style={{ borderColor: s.warnaTema }}
-      >
-        <div className="text-center">
-          <img
-            src={s.logoDataUrl || DEFAULT_LOGO_PATH}
-            alt={s.namaTpq}
-            referrerPolicy="no-referrer"
-            className="w-16 h-16 object-contain mx-auto mb-2"
-          />
-          <p className="text-xs font-semibold tracking-widest uppercase text-[#4B5B55]">
-            {s.namaTpq}
-          </p>
-          <h1
-            className="text-3xl font-bold tracking-wide mt-2"
-            style={{ color: s.warnaTema }}
+      <div className="cert-print-page">
+        <div
+          className="cert-sheet mx-auto text-[#14251B] shadow-lg"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 42%, #FFFFFF 0%, #FFFCF3 62%, #F6EED9 100%)',
+          }}
+        >
+          {/* Optional Custom Imported Frame Overlay (PC / Internet URL) */}
+          {customFrame && (
+            <img
+              src={customFrame}
+              alt="Bingkai Sertifikat"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-fill pointer-events-none z-20"
+            />
+          )}
+
+          {/* Outer Thick Emerald Frame */}
+          <div
+            className="w-full h-full relative box-border"
+            style={{
+              border: `6px solid ${primaryColor}`,
+              padding: '4px',
+            }}
           >
-            SERTIFIKAT KELULUSAN
-          </h1>
-          <p className="text-xs font-mono text-[#4B5B55] mt-1">
-            Nomor: {nilai?.nomorSertifikat || 'BELUM DITERBITKAN'}
-          </p>
+            {/* Inner Double Gold Frame */}
+            <div
+              className="w-full h-full relative box-border flex flex-col justify-between overflow-hidden"
+              style={{
+                border: `4px double ${goldColor}`,
+                padding: '9mm 14mm 8mm',
+              }}
+            >
+              {/* Delicate Inner Hairline Accent */}
+              <div
+                className="absolute inset-[2.5mm] pointer-events-none"
+                style={{ border: `1px solid ${primaryColor}35` }}
+              />
 
-          <div className="w-32 h-[2px] mx-auto my-5" style={{ backgroundColor: s.warnaTema }} />
+              {/* 4 Ornate SVG Corner Ornaments */}
+              <CertificateCornerOrnament
+                primaryColor={primaryColor}
+                goldColor={goldColor}
+                className="absolute top-[2mm] left-[2mm] w-[24mm] h-[24mm] pointer-events-none z-10"
+              />
+              <CertificateCornerOrnament
+                primaryColor={primaryColor}
+                goldColor={goldColor}
+                className="absolute top-[2mm] right-[2mm] w-[24mm] h-[24mm] pointer-events-none z-10 -scale-x-100"
+              />
+              <CertificateCornerOrnament
+                primaryColor={primaryColor}
+                goldColor={goldColor}
+                className="absolute bottom-[2mm] left-[2mm] w-[24mm] h-[24mm] pointer-events-none z-10 -scale-y-100"
+              />
+              <CertificateCornerOrnament
+                primaryColor={primaryColor}
+                goldColor={goldColor}
+                className="absolute bottom-[2mm] right-[2mm] w-[24mm] h-[24mm] pointer-events-none z-10 -scale-x-100 -scale-y-100"
+              />
 
-          <p className="text-sm text-[#4B5B55]">Diberikan dengan penuh penghargaan kepada:</p>
-          <h2 className="text-2xl font-bold text-[#14201C] mt-2">{santri.nama}</h2>
-          <p className="text-xs font-mono text-[#6C7D76] mt-1">
-            NIS: {santri.nis} · {kelas?.nama || ''}
-          </p>
+              {/* Subtle Large Centered Logo Watermark (opacity 0.06) */}
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-0">
+                <img
+                  src={s.logoDataUrl || DEFAULT_LOGO_PATH}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="w-[104mm] h-[104mm] object-contain"
+                  style={{ opacity: 0.06 }}
+                />
+              </div>
 
-          <p className="text-sm text-[#33413C] max-w-lg mx-auto mt-5 leading-relaxed">
-            Atas ketekunan dan pencapaiannya yang telah <strong>LULUS UJIAN</strong> pembelajaran
-            Al-Qur&apos;an dan evaluasi Semester <strong>{printDoc.semester}</strong> di {s.namaTpq}{' '}
-            dengan nilai ujian semester{' '}
-            <strong className="font-mono">{nilai?.ujianSemester ?? '-'}</strong> (
-            <strong>{nilai ? hitungPredikat(nilai.ujianSemester) : '-'}</strong>).
-          </p>
+              {/* 1. TOP HEADER: Logo, Institution Name, Address & Divider */}
+              <div className="relative z-10 text-center">
+                <div className="inline-flex items-center justify-center w-[19mm] h-[19mm] rounded-full bg-white p-[1.5mm] shadow-xs"
+                  style={{ border: `2px solid ${goldColor}99` }}
+                >
+                  <img
+                    src={s.logoDataUrl || DEFAULT_LOGO_PATH}
+                    alt={s.namaTpq}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <h2
+                  className="text-[13.5pt] font-extrabold uppercase tracking-[0.14em] leading-tight mt-[2mm]"
+                  style={{ color: primaryColor }}
+                >
+                  {s.namaTpq}
+                </h2>
+                <p className="text-[8pt] text-[#485C50] mt-[0.8mm]">
+                  {s.alamat}
+                  {s.kota ? `, ${s.kota}` : ''}
+                  {s.nomorStatistik ? ` · NSPQ: ${s.nomorStatistik}` : ''}
+                </p>
 
-          <p className="text-xs italic text-[#6C7D76] mt-4">
-            Semoga ilmu yang diperoleh senantiasa menjadi keberkahan dan cahaya dalam kehidupan.
-          </p>
+                {/* Elegant Gold & Emerald Divider */}
+                <div className="flex items-center justify-center gap-3 mt-[2.5mm] max-w-[165mm] mx-auto">
+                  <div className="h-[1px] flex-1" style={{ background: `linear-gradient(90deg, transparent 0%, ${goldColor} 100%)` }} />
+                  <div className="w-[2.6mm] h-[2.6mm] rotate-45 shrink-0" style={{ backgroundColor: primaryColor, border: `1px solid ${goldColor}` }} />
+                  <div className="h-[1px] flex-1" style={{ background: `linear-gradient(90deg, ${goldColor} 0%, transparent 100%)` }} />
+                </div>
+              </div>
+
+              {/* 2. MAIN TITLE: Serif Headline & Automatic Certificate Number */}
+              <div className="relative z-10 text-center mt-[1mm]">
+                <h1
+                  className="font-serif-cert text-[38pt] font-bold tracking-[0.06em] leading-none"
+                  style={{ color: primaryColor }}
+                >
+                  SERTIFIKAT KELULUSAN
+                </h1>
+                <p className="text-[9pt] font-mono font-medium text-[#485C50] mt-[1.5mm] tracking-wider">
+                  Nomor: {nilai?.nomorSertifikat || 'BELUM DITERBITKAN'}
+                </p>
+              </div>
+
+              {/* 3. MIDDLE BODY: Recipient Name, Identity & Munaqasyah Statement */}
+              <div className="relative z-10 text-center max-w-[205mm] mx-auto">
+                <p className="font-serif-cert italic text-[14pt] text-[#485C50]">
+                  Diberikan kepada:
+                </p>
+
+                <div className="inline-block mt-[1.5mm] px-6 pb-[1.5mm] border-b-[2.5px]" style={{ borderColor: goldColor }}>
+                  <h3 className="font-serif-cert text-[31pt] font-bold text-[#14251B] leading-tight tracking-wide">
+                    {santri.nama}
+                  </h3>
+                </div>
+
+                <p className="text-[9pt] text-[#485C50] mt-[2.2mm] font-medium">
+                  {ttlText ? (
+                    <>
+                      Tempat / Tanggal Lahir: <strong className="text-[#14251B]">{ttlText}</strong>
+                      {' · '}
+                    </>
+                  ) : null}
+                  NIS: <span className="font-mono font-semibold text-[#14251B]">{santri.nis}</span>
+                  {kelas?.nama ? (
+                    <>
+                      {' · '}Kelas: <strong className="text-[#14251B]">{kelas.nama}</strong>
+                    </>
+                  ) : null}
+                </p>
+
+                <p className="text-[10.5pt] text-[#2A3B33] mt-[4mm] leading-[1.65]">
+                  Telah menyelesaikan pembelajaran serta dinyatakan{' '}
+                  <strong style={{ color: primaryColor }}>LULUS UJIAN / MUNAQASYAH</strong>{' '}
+                  Taman Pendidikan Al-Qur&apos;an (TPQ) pada Semester{' '}
+                  <strong>{printDoc.semester}</strong> di <strong>{s.namaTpq}</strong> dengan nilai
+                  rata-rata{' '}
+                  <strong className="font-mono" style={{ color: primaryColor }}>
+                    {nilaiRata > 0 ? nilaiRata : nilai?.ujianSemester ?? '-'}
+                  </strong>{' '}
+                  berpredikat{' '}
+                  <span
+                    className="inline-block px-2.5 py-0.5 rounded-full font-bold text-[9.5pt] border"
+                    style={{
+                      color: primaryColor,
+                      borderColor: `${goldColor}99`,
+                      backgroundColor: '#FEF9EC',
+                    }}
+                  >
+                    {predikatLabel}
+                  </span>
+                  .
+                </p>
+
+                <p className="font-serif-cert italic text-[11.5pt] text-[#5B6B62] mt-[2.5mm]">
+                  Semoga ilmu yang diperoleh senantiasa menjadi keberkahan, penyejuk hati, dan
+                  cahaya dalam kehidupan.
+                </p>
+              </div>
+
+              {/* 4. BOTTOM SECTION: Official Seal Emblem Left, Date + Signature + Stamp Right */}
+              <div className="relative z-10 flex items-end justify-between px-[6mm] pt-[2mm]">
+                {/* Official Emblem Seal Left */}
+                <div className="flex flex-col items-center justify-center pb-[1mm]">
+                  <div
+                    className="w-[24mm] h-[24mm] rounded-full flex flex-col items-center justify-center text-center p-1"
+                    style={{
+                      border: `2px solid ${goldColor}`,
+                      boxShadow: `inset 0 0 0 2px #FFFEFA, inset 0 0 0 3px ${primaryColor}55`,
+                      background: 'radial-gradient(circle, #FFFDF5 0%, #FBF0D1 100%)',
+                    }}
+                  >
+                    <p
+                      className="text-[5.2pt] font-bold uppercase tracking-wider leading-tight"
+                      style={{ color: primaryColor }}
+                    >
+                      RESMI
+                    </p>
+                    <p
+                      className="font-serif-cert text-[10pt] font-bold leading-none my-[0.5mm]"
+                      style={{ color: goldColor }}
+                    >
+                      LULUS
+                    </p>
+                    <p
+                      className="text-[4.6pt] font-mono uppercase tracking-wide text-[#485C50]"
+                    >
+                      {s.tahunAjaran}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Right Signature Area */}
+                <div className="text-center min-w-[72mm]">
+                  <p className="text-[9pt] text-[#485C50]">
+                    {s.kota}, {tanggalTerbit}
+                  </p>
+                  <p className="text-[9.5pt] font-semibold text-[#14251B] mt-[0.5mm]">
+                    Kepala {s.namaTpq}
+                  </p>
+
+                  {/* Stamp + Signature Stack */}
+                  <div className="relative h-[20mm] flex items-center justify-center my-[0.5mm]">
+                    {customStamp && (
+                      <img
+                        src={customStamp}
+                        alt="Stempel TPQ"
+                        referrerPolicy="no-referrer"
+                        className="absolute left-[10mm] top-1/2 -translate-y-1/2 w-[22mm] h-[22mm] object-contain opacity-80 mix-blend-multiply pointer-events-none"
+                      />
+                    )}
+                    {s.ttdKepalaDataUrl && (
+                      <img
+                        src={s.ttdKepalaDataUrl}
+                        alt="Tanda tangan Kepala TPQ"
+                        referrerPolicy="no-referrer"
+                        className="relative z-10 h-[17mm] max-w-[48mm] object-contain"
+                      />
+                    )}
+                  </div>
+
+                  <p
+                    className="text-[10pt] font-bold underline decoration-[1.5px] underline-offset-4 text-[#14251B]"
+                  >
+                    {s.namaKepala || '_______________________'}
+                  </p>
+                  {s.nipKepala && (
+                    <p className="text-[7.8pt] font-mono text-[#5B6B62] mt-[1mm]">
+                      NIP / SK: {s.nipKepala}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-
-        <SignatureBlock
-          leftTitle="Ditetapkan pada Tanggal"
-          leftName={formatTanggalIndo(nilai?.tanggalLulus || todayISO())}
-          rightTitle="Kepala TPQ"
-        />
       </div>
     );
   }
@@ -860,36 +1163,127 @@ const DocumentBody: React.FC = () => {
 };
 
 export const PrintPortal: React.FC = () => {
-  const { printDoc, closePrint, triggerPrint } = useApp();
+  const { db, printDoc, closePrint, triggerPrint, updateDb, notify } = useApp();
+  const [framePanelOpen, setFramePanelOpen] = useState(false);
+  const [frameUrlInput, setFrameUrlInput] = useState('');
+
   if (!printDoc) return null;
 
   const isCards = printDoc.type === 'kartu_santri';
+  const isCert = printDoc.type === 'sertifikat';
+  const activeFrameUrl = db?.settings.sertifikatFrameUrl || '';
+
+  const handleUploadFramePc = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 1024 * 1024 * 3) {
+      notify('Ukuran file bingkai maksimal 3 MB.', 'warning');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result.startsWith('data:image/')) {
+        updateDb(
+          (prev) => ({
+            ...prev,
+            settings: { ...prev.settings, sertifikatFrameUrl: reader.result as string },
+          }),
+          {
+            action: 'update',
+            entity: 'Pengaturan Lembaga',
+            summary: 'Mengimpor bingkai sertifikat dari perangkat',
+          }
+        );
+        notify('Bingkai sertifikat dari perangkat berhasil diterapkan!', 'success');
+        setFramePanelOpen(false);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleApplyFrameUrl = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = frameUrlInput.trim();
+    if (!isSafeImageSrc(trimmed)) {
+      notify('Masukkan URL gambar yang valid (diawali https:// atau http://).', 'error');
+      return;
+    }
+    updateDb(
+      (prev) => ({
+        ...prev,
+        settings: { ...prev.settings, sertifikatFrameUrl: trimmed },
+      }),
+      {
+        action: 'update',
+        entity: 'Pengaturan Lembaga',
+        summary: 'Mengimpor bingkai sertifikat dari URL internet',
+      }
+    );
+    notify('Bingkai sertifikat dari URL berhasil diterapkan!', 'success');
+    setFrameUrlInput('');
+    setFramePanelOpen(false);
+  };
+
+  const handleClearFrame = () => {
+    updateDb(
+      (prev) => ({
+        ...prev,
+        settings: { ...prev.settings, sertifikatFrameUrl: '' },
+      }),
+      {
+        action: 'update',
+        entity: 'Pengaturan Lembaga',
+        summary: 'Mengembalikan bingkai sertifikat ke desain klasik bawaan',
+      }
+    );
+    notify('Kembali ke bingkai klasik hijau emas bawaan.', 'info');
+  };
 
   return (
     <>
       {/* Interactive Preview Modal (hidden when printing) */}
       <div
-        className="fixed inset-0 z-[70] bg-[#0D1A15]/60 backdrop-blur-[2px] flex items-center justify-center p-4 no-print print:hidden"
+        className="fixed inset-0 z-[70] bg-[#0D1A15]/65 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-4 no-print print:hidden"
         onClick={closePrint}
       >
         <div
-          className="bg-white rounded-2xl border border-[#E1E7E4] shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden"
+          className={`bg-white rounded-2xl border border-[#E1E7E4] shadow-2xl w-full max-h-[94vh] flex flex-col overflow-hidden ${
+            isCert ? 'max-w-[1220px]' : 'max-w-5xl'
+          }`}
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-[#E1E7E4] shrink-0 print:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-[#E1E7E4] shrink-0 print:hidden">
             <div>
               <h3 className="text-sm font-semibold text-[#14201C]">
-                {isCards
+                {isCert
+                  ? 'Pratinjau Sertifikat Kelulusan (A4 Landscape)'
+                  : isCards
                   ? `Pratinjau Cetak Kartu QR Santri (${printDoc.santriIds.length} kartu)`
                   : 'Pratinjau Dokumen Cetak'}
               </h3>
               <p className="text-xs text-[#6C7D76]">
-                {isCards
+                {isCert
+                  ? 'Presisi 1 halaman penuh (297mm × 210mm) · Aktifkan "Background graphics" saat Print / Save PDF'
+                  : isCards
                   ? 'Ukuran standar ID Card (85.6mm × 54mm) · Otomatis tersusun 8 kartu per halaman A4'
                   : 'Dilengkapi Kop Surat & format siap cetak A4 / Simpan PDF'}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {isCert && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFrameUrlInput(activeFrameUrl.startsWith('http') ? activeFrameUrl : '');
+                    setFramePanelOpen((v) => !v);
+                  }}
+                  className="px-3.5 py-2 rounded-full border border-[#D4DDD8] hover:border-brand text-xs font-semibold text-[#14251B] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <ImagePlus className="w-4 h-4 text-brand" />
+                  Import Frame
+                </button>
+              )}
               <button
                 type="button"
                 onClick={triggerPrint}
@@ -908,10 +1302,65 @@ export const PrintPortal: React.FC = () => {
               </button>
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto bg-[#EEF2F0] p-4 sm:p-8">
-            <div className="bg-white shadow-sm border border-[#E1E7E4] mx-auto max-w-[210mm] p-6 sm:p-8 rounded-md">
-              <DocumentBody />
+
+          {/* Optional Inline Frame Importer Bar for Certificates */}
+          {isCert && framePanelOpen && (
+            <div className="px-4 sm:px-5 py-3.5 bg-[#FAF7EE] border-b border-[#E6DFCD] flex flex-col lg:flex-row lg:items-center gap-3 text-xs shrink-0 print:hidden">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="px-3.5 py-2 rounded-full bg-white border border-[#DDD5BF] hover:border-brand font-semibold text-[#14251B] inline-flex items-center gap-1.5 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5 text-brand" />
+                  Upload dari PC / HP
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                    onChange={handleUploadFramePc}
+                    className="hidden"
+                  />
+                </label>
+                {activeFrameUrl && (
+                  <button
+                    type="button"
+                    onClick={handleClearFrame}
+                    className="px-3 py-2 rounded-full bg-white border border-[#FECACA] text-[#DC2626] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Hapus Frame Kustom
+                  </button>
+                )}
+              </div>
+
+              <form onSubmit={handleApplyFrameUrl} className="flex-1 flex flex-wrap sm:flex-nowrap gap-2">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Link2 className="w-3.5 h-3.5 text-[#687B70] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="url"
+                    value={frameUrlInput}
+                    onChange={(e) => setFrameUrlInput(e.target.value)}
+                    placeholder="Atau tempel URL gambar frame PNG transparan (https://...)"
+                    className="w-full h-9 pl-8 pr-3 rounded-full bg-white border border-[#DDD5BF] text-xs focus:outline-none focus:border-brand"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-4 h-9 rounded-full bg-brand hover:bg-brand-hover text-white font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  Terapkan URL
+                </button>
+              </form>
             </div>
+          )}
+
+          {/* Scrollable centered preview canvas */}
+          <div className="flex-1 overflow-auto bg-[#E5EAE7] p-3 sm:p-6">
+            {isCert ? (
+              <div className="min-w-fit flex justify-center mx-auto py-1">
+                <DocumentBody />
+              </div>
+            ) : (
+              <div className="bg-white shadow-sm border border-[#E1E7E4] mx-auto max-w-[210mm] p-6 sm:p-8 rounded-md">
+                <DocumentBody />
+              </div>
+            )}
           </div>
         </div>
       </div>
