@@ -7,18 +7,30 @@ import {
   CheckCheck,
   ChevronRight,
   ClipboardCheck,
+  Clock,
+  ExternalLink,
   Home,
   LogOut,
+  MapPin,
   Megaphone,
   Printer,
   QrCode,
   Settings,
+  ShieldCheck,
   User,
   UserCheck,
   Wallet,
+  XCircle,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import type { AttendanceStatus, PayrollRecord, SetoranKategori } from '../../lib/types';
+import type { AbsensiLokasi, AttendanceStatus, PayrollRecord, SetoranKategori } from '../../lib/types';
+import {
+  buildFotoExpiryIso,
+  buildGoogleMapsUrl,
+  getRemainingPhotoDays,
+  isAttendanceApproved,
+  isValidSelfieDataUrl,
+} from '../../lib/attendancePrivacy';
 import {
   currentPeriode,
   formatRupiah,
@@ -41,6 +53,7 @@ import {
 } from '../shared/IslamicDecor';
 import { BrandLogo, SyncDrawer, SyncStatusButton } from '../shared/UiPrimitives';
 import { QrScannerModal } from './QrScannerModal';
+import { SelfieCapturePanel } from './SelfieCapturePanel';
 import { TeacherSettingsView } from './TeacherSettingsView';
 import { LoginScreen } from '../auth/LoginScreen';
 
@@ -109,6 +122,9 @@ export const UstadzShell: React.FC = () => {
     db?.ustadz.find((u) => u.id !== myUstadzId)?.id || ''
   );
   const [materi, setMateri] = useState('');
+  const [teachMode, setTeachMode] = useState<'swafoto' | 'manual'>('swafoto');
+  const [teachPhoto, setTeachPhoto] = useState('');
+  const [teachLocation, setTeachLocation] = useState<AbsensiLokasi | null>(null);
 
   // Setoran Hafalan state
   const [setSantriId, setSetSantriId] = useState(db?.santri[0]?.id || '');
@@ -283,7 +299,14 @@ export const UstadzShell: React.FC = () => {
 
   const handleCheckInMengajar = (e: React.FormEvent) => {
     e.preventDefault();
+    if (teachMode === 'swafoto' && !teachPhoto) {
+      notify('Ambil swafoto terlebih dahulu untuk mengajukan absen swafoto & lokasi.', 'warning');
+      return;
+    }
+    const nowIso = new Date().toISOString();
     const waktu = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    const useSelfie = teachMode === 'swafoto' && isValidSelfieDataUrl(teachPhoto);
+
     updateDb(
       (prev) => ({
         ...prev,
@@ -298,21 +321,30 @@ export const UstadzShell: React.FC = () => {
             ustadzDigantikanId: isBadal ? digantikanId : undefined,
             materi: materi.trim() || 'Pembelajaran Al-Qur’an Harian',
             waktuCheckIn: waktu,
+            metode: useSelfie ? 'swafoto' : 'manual',
+            statusVerifikasi: 'menunggu',
+            swafotoDataUrl: useSelfie ? teachPhoto : undefined,
+            lokasi: teachLocation || undefined,
+            diajukanPada: nowIso,
+            fotoExpiredAt: useSelfie ? buildFotoExpiryIso() : undefined,
           },
           ...prev.absensiUstadz,
         ],
       }),
       {
         action: 'create',
-        entity: isBadal ? 'Absen Badal' : 'Absen Mengajar',
-        summary: `${myUstadz?.nama || 'Ustadz'} check-in ${isBadal ? 'sebagai Badal' : 'mengajar'} (${teachSesi} sesi)`,
+        entity: isBadal ? 'Pengajuan Absen Badal' : 'Pengajuan Absen Mengajar',
+        summary: `${myUstadz?.nama || 'Ustadz'} mengajukan absen ${useSelfie ? 'swafoto & lokasi' : 'manual'} (${teachSesi} sesi)`,
       }
     );
     setMateri('');
+    setTeachPhoto('');
+    setTeachLocation(null);
     notify(
-      isBadal
-        ? 'Check-in Badal tersimpan! Honor sesi otomatis masuk ke Anda di Payroll.'
-        : 'Check-in mengajar harian berhasil disimpan.'
+      useSelfie
+        ? 'Pengajuan absen swafoto & lokasi terkirim! Menunggu persetujuan Admin.'
+        : 'Pengajuan absen mengajar terkirim! Menunggu persetujuan Admin.',
+      'success'
     );
   };
 
@@ -432,10 +464,11 @@ export const UstadzShell: React.FC = () => {
     .filter((a) => a.ustadzId === myUstadzId)
     .sort((a, b) => b.tanggal.localeCompare(a.tanggal));
   const myMonthLogs = myTeachLogs.filter((a) => a.tanggal.startsWith(curPer));
-  const mySesiMengajar = myMonthLogs
+  const myApprovedMonthLogs = myMonthLogs.filter((a) => isAttendanceApproved(a));
+  const mySesiMengajar = myApprovedMonthLogs
     .filter((a) => !a.isBadal)
     .reduce((acc, a) => acc + a.jumlahSesi, 0);
-  const mySesiBadal = myMonthLogs
+  const mySesiBadal = myApprovedMonthLogs
     .filter((a) => a.isBadal)
     .reduce((acc, a) => acc + a.jumlahSesi, 0);
 
@@ -987,11 +1020,49 @@ export const UstadzShell: React.FC = () => {
                 />
               </div>
 
+              {/* Mode Selection: Swafoto + GPS (Recommended) vs Manual */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#EFEAD8] rounded-full text-xs">
+                <button
+                  type="button"
+                  onClick={() => setTeachMode('swafoto')}
+                  className={`h-9 rounded-full font-semibold cursor-pointer ${
+                    teachMode === 'swafoto' ? 'bg-brand text-white shadow-xs' : 'text-[#485C50]'
+                  }`}
+                >
+                  Swafoto &amp; Lokasi HP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTeachMode('manual')}
+                  className={`h-9 rounded-full font-semibold cursor-pointer ${
+                    teachMode === 'manual' ? 'bg-brand text-white shadow-xs' : 'text-[#485C50]'
+                  }`}
+                >
+                  Pengajuan Manual
+                </button>
+              </div>
+
+              {teachMode === 'swafoto' && (
+                <SelfieCapturePanel
+                  photo={teachPhoto}
+                  location={teachLocation}
+                  onPhotoChange={setTeachPhoto}
+                  onLocationChange={setTeachLocation}
+                  teacherName={myUstadz?.nama || currentUser.nama}
+                />
+              )}
+
               <button
                 type="submit"
                 className="w-full h-12 rounded-full bg-brand hover:bg-brand-hover text-white text-sm font-semibold shadow-xs cursor-pointer"
               >
-                {isBadal ? 'Simpan Absen Badal' : 'Check-in Mengajar Sekarang'}
+                {teachMode === 'swafoto'
+                  ? isBadal
+                    ? 'Ajukan Absen Badal (Swafoto & Lokasi)'
+                    : 'Ajukan Absen Mengajar (Swafoto & Lokasi)'
+                  : isBadal
+                  ? 'Ajukan Absen Badal Manual'
+                  : 'Ajukan Absen Mengajar Manual'}
               </button>
             </form>
 
@@ -999,33 +1070,92 @@ export const UstadzShell: React.FC = () => {
               <h3 className="text-sm font-bold text-[#14251B] mb-3">
                 Riwayat Kehadiran Mengajar ({myTeachLogs.length})
               </h3>
-              <div className="divide-y divide-[#F0EAD8] max-h-[420px] overflow-y-auto">
+              <div className="divide-y divide-[#F0EAD8] max-h-[620px] overflow-y-auto">
                 {myTeachLogs.map((log) => {
                   const kls = db.kelas.find((k) => k.id === log.kelasId);
                   const rep = log.ustadzDigantikanId
                     ? db.ustadz.find((u) => u.id === log.ustadzDigantikanId)?.nama
                     : null;
+                  const verStatus = log.statusVerifikasi ?? 'disetujui';
+                  const hasPhoto = Boolean(log.swafotoDataUrl && isValidSelfieDataUrl(log.swafotoDataUrl));
+                  const remDays = getRemainingPhotoDays(log);
+
                   return (
-                    <div key={log.id} className="py-3 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="font-semibold text-[#14251B]">
-                          {kls?.nama || '-'} · {log.jumlahSesi} sesi
+                    <div key={log.id} className="py-3 text-xs flex gap-3">
+                      {hasPhoto && (
+                        <img
+                          src={log.swafotoDataUrl}
+                          alt="Swafoto kehadiran"
+                          className="w-14 h-14 rounded-xl object-cover border border-[#DCEADF] shrink-0"
+                        />
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-semibold text-[#14251B] truncate">
+                            {kls?.nama || '-'} · {log.jumlahSesi} sesi
+                          </p>
+                          <div className="flex items-center gap-1.5">
+                            {verStatus === 'menunggu' ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-[10px] font-semibold">
+                                <Clock className="w-3 h-3" />
+                                Menunggu
+                              </span>
+                            ) : verStatus === 'ditolak' ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEE2E2] text-[#991B1B] text-[10px] font-semibold">
+                                <XCircle className="w-3 h-3" />
+                                Ditolak
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#166534] text-[10px] font-semibold">
+                                <CheckCheck className="w-3 h-3" />
+                                Disetujui
+                              </span>
+                            )}
+                            <span
+                              className={
+                                log.isBadal
+                                  ? 'text-[#B45309] font-semibold'
+                                  : 'text-[#15803D] font-semibold'
+                              }
+                            >
+                              {log.isBadal ? 'Badal' : 'Reguler'}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="text-[#485C50] mt-0.5">{log.materi}</p>
+                        <p className="text-[#687B70] font-mono mt-0.5">
+                          {formatTanggalIndo(log.tanggal)} · {log.waktuCheckIn}
+                          {rep ? ` · Menggantikan ${rep}` : ''}
                         </p>
-                        <span
-                          className={
-                            log.isBadal
-                              ? 'text-[#B45309] font-semibold'
-                              : 'text-[#15803D] font-semibold'
-                          }
-                        >
-                          {log.isBadal ? 'Badal' : 'Reguler'}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2.5 mt-1 text-[10.5px]">
+                          {log.lokasi && (
+                            <a
+                              href={buildGoogleMapsUrl(log.lokasi.lat, log.lokasi.lng)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-brand font-semibold hover:underline"
+                            >
+                              <MapPin className="w-3 h-3" />
+                              Lokasi GPS
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          )}
+                          {hasPhoto && remDays !== null && (
+                            <span className="inline-flex items-center gap-1 text-[#065F46]">
+                              <ShieldCheck className="w-3 h-3" />
+                              Foto auto-hapus {remDays} hari lagi
+                            </span>
+                          )}
+                          {log.fotoDihapusOtomatis && (
+                            <span className="text-[#687B70]">Foto telah dihapus (&gt;90 hari)</span>
+                          )}
+                        </div>
+                        {verStatus === 'ditolak' && log.catatanAdmin && (
+                          <p className="mt-1 text-[11px] text-[#991B1B] bg-[#FEF2F2] rounded-lg px-2 py-1">
+                            Alasan: {log.catatanAdmin}
+                          </p>
+                        )}
                       </div>
-                      <p className="text-[#485C50] mt-0.5">{log.materi}</p>
-                      <p className="text-[#687B70] font-mono mt-0.5">
-                        {formatTanggalIndo(log.tanggal)} · {log.waktuCheckIn}
-                        {rep ? ` · Menggantikan ${rep}` : ''}
-                      </p>
                     </div>
                   );
                 })}

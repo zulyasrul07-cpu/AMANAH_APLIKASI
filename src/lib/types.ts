@@ -151,6 +151,15 @@ export interface AbsensiSantri {
   dicatatOleh: string;
 }
 
+export type AbsensiUstadzStatus = 'menunggu' | 'disetujui' | 'ditolak';
+
+export interface AbsensiLokasi {
+  lat: number;
+  lng: number;
+  accuracy?: number;
+  capturedAt: string;
+}
+
 export interface AbsensiUstadz {
   id: string;
   tanggal: string; // YYYY-MM-DD
@@ -161,6 +170,17 @@ export interface AbsensiUstadz {
   ustadzDigantikanId?: string; // jika badal
   materi: string;
   waktuCheckIn: string;
+  metode?: 'manual' | 'swafoto';
+  statusVerifikasi?: AbsensiUstadzStatus;
+  swafotoDataUrl?: string;
+  lokasi?: AbsensiLokasi;
+  diajukanPada?: string;
+  disetujuiOleh?: string;
+  tanggalVerifikasi?: string;
+  catatanAdmin?: string;
+  fotoExpiredAt?: string;
+  fotoDihapusOtomatis?: boolean;
+  fotoDihapusPada?: string;
 }
 
 export interface SetoranHafalan {

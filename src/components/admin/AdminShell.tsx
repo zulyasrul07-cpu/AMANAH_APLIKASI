@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Banknote,
+  ClipboardCheck,
   FileBarChart2,
   Home,
   LayoutDashboard,
@@ -21,12 +22,14 @@ import { BrandLogo, SyncDrawer, SyncStatusButton } from '../shared/UiPrimitives'
 import { AdminOverview } from './AdminOverview';
 import { AdminMasterData } from './AdminMasterData';
 import { AdminFinance } from './AdminFinance';
+import { AdminTeacherAttendance } from './AdminTeacherAttendance';
 import { AdminPayroll, AdminReports, AdminSettings } from './AdminPayrollReportsSettings';
 import { LoginScreen } from '../auth/LoginScreen';
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Beranda', icon: LayoutDashboard },
   { id: 'data', label: 'Data & Import Excel', icon: Users },
+  { id: 'absensi_guru', label: 'Absensi Guru', icon: ClipboardCheck },
   { id: 'keuangan', label: 'Keuangan & SPP', icon: Wallet },
   { id: 'payroll', label: 'Gaji Pengajar', icon: Banknote },
   { id: 'laporan', label: 'Laporan & Ekspor', icon: FileBarChart2 },
@@ -61,6 +64,9 @@ export const AdminShell: React.FC = () => {
   if (!db || !currentUser) return <LoginScreen />;
 
   const activeLabel = NAV_ITEMS.find((n) => n.id === resolvedTab)?.label || 'Beranda';
+  const pendingTeacherCount = (db.absensiUstadz || []).filter(
+    (a) => a.statusVerifikasi === 'menunggu'
+  ).length;
 
   const SidebarContent = (
     <div className="flex flex-col h-full bg-[#FFFEFA]">
@@ -101,7 +107,16 @@ export const AdminShell: React.FC = () => {
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate">{item.label}</span>
+              <span className="truncate flex-1">{item.label}</span>
+              {item.id === 'absensi_guru' && pendingTeacherCount > 0 && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    active ? 'bg-white text-brand' : 'bg-[#FEF3C7] text-[#92400E]'
+                  }`}
+                >
+                  {pendingTeacherCount}
+                </span>
+              )}
             </button>
           );
         })}
@@ -182,6 +197,7 @@ export const AdminShell: React.FC = () => {
             <AdminOverview onNavigate={setActiveTab} onOpenSync={() => setSyncOpen(true)} />
           )}
           {resolvedTab === 'data' && <AdminMasterData />}
+          {resolvedTab === 'absensi_guru' && <AdminTeacherAttendance />}
           {resolvedTab === 'keuangan' && <AdminFinance />}
           {resolvedTab === 'payroll' && <AdminPayroll />}
           {resolvedTab === 'laporan' && <AdminReports />}

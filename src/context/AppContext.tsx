@@ -8,6 +8,7 @@ import {
   resetDatabase,
   saveDatabase,
 } from '../lib/db';
+import { purgeExpiredAttendancePhotos } from '../lib/attendancePrivacy';
 import { createSeedDatabase } from '../lib/seed';
 import {
   ARRAY_SYNC_TABLES,
@@ -372,7 +373,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!payload) return false;
       const merged = mergeServerPayloadWithBackfill(payload, currentDb);
       if (!merged) return false;
-      const nextDb = merged.db;
+      const cleanedPhotos = purgeExpiredAttendancePhotos(merged.db.absensiUstadz || []);
+      const nextDb =
+        cleanedPhotos.purgedCount > 0
+          ? { ...merged.db, absensiUstadz: cleanedPhotos.records }
+          : merged.db;
       lastPushedHashRef.current = computeSyncSnapshotHash(nextDb);
       dbRef.current = nextDb;
       setDb(nextDb);
@@ -470,8 +475,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         // If santri (or kelas) is still empty in both LocalStorage and GET /api/sync,
         // automatically seed initial dummy data and immediately POST { state } to /api/sync.
-        const { db: finalDb, seeded } = fillEmptyWithSeed(candidateDb);
-        if (seeded) {
+        const { db: seededDb, seeded } = fillEmptyWithSeed(candidateDb);
+        const cleanedBootPhotos = purgeExpiredAttendancePhotos(seededDb.absensiUstadz || []);
+        const finalDb =
+          cleanedBootPhotos.purgedCount > 0
+            ? { ...seededDb, absensiUstadz: cleanedBootPhotos.records }
+            : seededDb;
+        if (seeded || cleanedBootPhotos.purgedCount > 0) {
           shouldPushInitialState = true;
         }
 

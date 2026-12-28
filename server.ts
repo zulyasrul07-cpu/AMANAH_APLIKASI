@@ -38,7 +38,51 @@ const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const RECOVERY_KEY_FIELD = 'adminRecovery';
 const RECOVERY_RATE_WINDOW_MS = 10 * 60 * 1000;
 const RECOVERY_MAX_FAILED_ATTEMPTS = 5;
+const PHOTO_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+const MAX_SELFIE_DATA_URL_LENGTH = 260_000;
 const failedRecoveryAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function purgeExpiredTeacherPhotos(db: Record<string, unknown>, nowMs = Date.now()): number {
+  if (!Array.isArray(db.absensiUstadz)) return 0;
+  let purged = 0;
+  const nowIso = new Date(nowMs).toISOString();
+  db.absensiUstadz = (db.absensiUstadz as Array<Record<string, unknown>>).map((row) => {
+    if (!row || typeof row !== 'object') return row;
+    const photo = typeof row.swafotoDataUrl === 'string' ? row.swafotoDataUrl : '';
+    if (!photo) return row;
+
+    const validFormat =
+      photo.length <= MAX_SELFIE_DATA_URL_LENGTH &&
+      (photo.startsWith('data:image/jpeg;base64,') || photo.startsWith('data:image/webp;base64,'));
+
+    let expiryMs: number | null = null;
+    if (typeof row.fotoExpiredAt === 'string') {
+      const p = Date.parse(row.fotoExpiredAt);
+      if (Number.isFinite(p)) expiryMs = p;
+    }
+    if (expiryMs === null) {
+      const ref =
+        typeof row.diajukanPada === 'string'
+          ? row.diajukanPada
+          : typeof row.tanggal === 'string'
+          ? `${row.tanggal}T00:00:00Z`
+          : '';
+      const p = Date.parse(ref);
+      if (Number.isFinite(p)) expiryMs = p + PHOTO_RETENTION_MS;
+    }
+
+    if (!validFormat || (expiryMs !== null && nowMs >= expiryMs)) {
+      purged += 1;
+      const copy: Record<string, unknown> = { ...row };
+      delete copy.swafotoDataUrl;
+      copy.fotoDihapusOtomatis = true;
+      copy.fotoDihapusPada = nowIso;
+      return copy;
+    }
+    return row;
+  });
+  return purged;
+}
 
 function normalizeRecoveryKey(raw: unknown): string {
   return String(raw ?? '').trim().replace(/\s+/g, '');
@@ -187,6 +231,9 @@ async function startServer() {
   app.get('/api/sync', (_req, res) => {
     try {
       serverDb = loadServerDb();
+      if (purgeExpiredTeacherPhotos(serverDb) > 0) {
+        saveServerDb(serverDb);
+      }
       res.setHeader('Cache-Control', 'no-store');
       res.json(toPublicSnapshot(serverDb));
     } catch (err) {
@@ -326,6 +373,7 @@ async function startServer() {
       }
 
       const nowIso = new Date().toISOString();
+      purgeExpiredTeacherPhotos(serverDb);
       serverDb.lastSyncedAt = nowIso;
       saveServerDb(serverDb);
 

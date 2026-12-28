@@ -16,6 +16,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { isAttendanceApproved } from '../../lib/attendancePrivacy';
 import type { PayrollRecord, PublicReportKind } from '../../lib/types';
 import {
   currentPeriode,
@@ -51,10 +52,11 @@ export const AdminPayroll: React.FC = () => {
   const getDraft = (ustId: string): PayrollRecord => {
     const saved = db.payroll.find((p) => p.ustadzId === ustId && p.periode === periode);
     const logs = getAttendanceLogs(ustId);
-    const sesiMengajar = logs
+    const approvedLogs = logs.filter((a) => isAttendanceApproved(a));
+    const sesiMengajar = approvedLogs
       .filter((a) => !a.isBadal)
       .reduce((acc, a) => acc + a.jumlahSesi, 0);
-    const sesiBadal = logs
+    const sesiBadal = approvedLogs
       .filter((a) => a.isBadal)
       .reduce((acc, a) => acc + a.jumlahSesi, 0);
 
@@ -380,13 +382,30 @@ export const AdminPayroll: React.FC = () => {
                                 {diganti ? ` · Menggantikan ${diganti}` : ''}
                               </p>
                             </div>
-                            <span
-                              className={`text-[11px] font-medium whitespace-nowrap ${
-                                l.isBadal ? 'text-[#B45309]' : 'text-[#15803D]'
-                              }`}
-                            >
-                              {l.isBadal ? 'Badal' : 'Reguler'}
-                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span
+                                className={`text-[10.5px] font-semibold ${
+                                  (l.statusVerifikasi ?? 'disetujui') === 'menunggu'
+                                    ? 'text-[#B45309]'
+                                    : (l.statusVerifikasi ?? 'disetujui') === 'ditolak'
+                                    ? 'text-[#DC2626]'
+                                    : 'text-[#15803D]'
+                                }`}
+                              >
+                                {(l.statusVerifikasi ?? 'disetujui') === 'menunggu'
+                                  ? 'Menunggu'
+                                  : (l.statusVerifikasi ?? 'disetujui') === 'ditolak'
+                                  ? 'Ditolak'
+                                  : 'Disetujui'}
+                              </span>
+                              <span
+                                className={`text-[11px] font-medium whitespace-nowrap ${
+                                  l.isBadal ? 'text-[#B45309]' : 'text-[#15803D]'
+                                }`}
+                              >
+                                {l.isBadal ? 'Badal' : 'Reguler'}
+                              </span>
+                            </div>
                           </div>
                         );
                       })}

@@ -6,6 +6,51 @@ const INTERNAL_BLOCKED_KEYS = new Set([
   'prototype',
 ]);
 
+const PHOTO_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+const MAX_SELFIE_DATA_URL_LENGTH = 260000;
+
+function purgeExpiredTeacherPhotos(records, nowMs = Date.now()) {
+  if (!Array.isArray(records)) return { records, purged: 0 };
+  let purged = 0;
+  const nowIso = new Date(nowMs).toISOString();
+  const next = records.map((row) => {
+    if (!row || typeof row !== 'object') return row;
+    const photo = typeof row.swafotoDataUrl === 'string' ? row.swafotoDataUrl : '';
+    if (!photo) return row;
+
+    const validFormat =
+      photo.length <= MAX_SELFIE_DATA_URL_LENGTH &&
+      (photo.startsWith('data:image/jpeg;base64,') || photo.startsWith('data:image/webp;base64,'));
+
+    let expiryMs = null;
+    if (typeof row.fotoExpiredAt === 'string') {
+      const p = Date.parse(row.fotoExpiredAt);
+      if (Number.isFinite(p)) expiryMs = p;
+    }
+    if (expiryMs === null) {
+      const ref =
+        typeof row.diajukanPada === 'string'
+          ? row.diajukanPada
+          : typeof row.tanggal === 'string'
+          ? `${row.tanggal}T00:00:00Z`
+          : '';
+      const p = Date.parse(ref);
+      if (Number.isFinite(p)) expiryMs = p + PHOTO_RETENTION_MS;
+    }
+
+    if (!validFormat || (expiryMs !== null && nowMs >= expiryMs)) {
+      purged += 1;
+      const copy = { ...row };
+      delete copy.swafotoDataUrl;
+      copy.fotoDihapusOtomatis = true;
+      copy.fotoDihapusPada = nowIso;
+      return copy;
+    }
+    return row;
+  });
+  return { records: next, purged };
+}
+
 export async function onRequestGet({ env }) {
   try {
     const data = {};
@@ -18,6 +63,15 @@ export async function onRequestGet({ env }) {
           const parsed = JSON.parse(row.data_json);
           // Abaikan jika isinya array kosong [] atau null agar frontend memuat data awal
           if (Array.isArray(parsed) && parsed.length === 0) continue;
+          if (row.collection === 'absensiUstadz' && Array.isArray(parsed)) {
+            const cleaned = purgeExpiredTeacherPhotos(parsed);
+            if (cleaned.purged > 0) {
+              await env.DB.prepare(`INSERT OR REPLACE INTO app_state (collection, data_json, updated_at) VALUES (?, ?, ?)`)
+                .bind('absensiUstadz', JSON.stringify(cleaned.records), Date.now()).run();
+            }
+            data[row.collection] = cleaned.records;
+            continue;
+          }
           if (parsed !== null && parsed !== undefined) {
             data[row.collection] = parsed;
           }
@@ -70,8 +124,12 @@ export async function onRequestPost({ request, env }) {
         touched.add(table);
       }
       for (const col of touched) {
+        const valueToSave =
+          col === 'absensiUstadz'
+            ? purgeExpiredTeacherPhotos(currentState[col], now).records
+            : currentState[col];
         await env.DB.prepare(`INSERT OR REPLACE INTO app_state (collection, data_json, updated_at) VALUES (?, ?, ?)`)
-          .bind(col, JSON.stringify(currentState[col]), now).run();
+          .bind(col, JSON.stringify(valueToSave), now).run();
       }
     }
 
@@ -96,8 +154,12 @@ export async function onRequestPost({ request, env }) {
       if (Array.isArray(val) && val.length === 0 && Array.isArray(currentState[col]) && currentState[col].length > 0) {
         continue;
       }
+      const valueToSave =
+        col === 'absensiUstadz' && Array.isArray(val)
+          ? purgeExpiredTeacherPhotos(val, now).records
+          : val;
       await env.DB.prepare(`INSERT OR REPLACE INTO app_state (collection, data_json, updated_at) VALUES (?, ?, ?)`)
-        .bind(col, JSON.stringify(val), now).run();
+        .bind(col, JSON.stringify(valueToSave), now).run();
     }
 
     return new Response(JSON.stringify({ status: 'synced' }), {
