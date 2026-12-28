@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import express from 'express';
 import fs from 'fs';
@@ -34,6 +35,61 @@ const ARRAY_TABLES = new Set([
 
 const SINGLETON_TABLES = new Set(['settings']);
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const RECOVERY_KEY_FIELD = 'adminRecovery';
+const RECOVERY_RATE_WINDOW_MS = 10 * 60 * 1000;
+const RECOVERY_MAX_FAILED_ATTEMPTS = 5;
+const failedRecoveryAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function normalizeRecoveryKey(raw: unknown): string {
+  return String(raw ?? '').trim().replace(/\s+/g, '');
+}
+
+function timingSafeEqualText(a: string, b: string): boolean {
+  const bufA = Buffer.from(String(a ?? ''), 'utf8');
+  const bufB = Buffer.from(String(b ?? ''), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function hashRecoveryKeyScrypt(secret: string, saltHex: string): string {
+  const salt = Buffer.from(saltHex, 'hex');
+  return crypto.scryptSync(normalizeRecoveryKey(secret), salt, 32).toString('hex');
+}
+
+function getClientIp(req: express.Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function checkRecoveryRateLimit(ip: string): { allowed: boolean; retryAfterSec?: number } {
+  const now = Date.now();
+  const entry = failedRecoveryAttempts.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    failedRecoveryAttempts.delete(ip);
+    return { allowed: true };
+  }
+  if (entry.count >= RECOVERY_MAX_FAILED_ATTEMPTS) {
+    return { allowed: false, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+  return { allowed: true };
+}
+
+function recordRecoveryFailure(ip: string): void {
+  const now = Date.now();
+  const entry = failedRecoveryAttempts.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    failedRecoveryAttempts.set(ip, { count: 1, resetAt: now + RECOVERY_RATE_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearRecoveryFailures(ip: string): void {
+  failedRecoveryAttempts.delete(ip);
+}
 
 function sanitizeValue(val: unknown, depth = 0): unknown {
   if (depth > 12) return null;
@@ -283,6 +339,206 @@ async function startServer() {
     } catch (err) {
       console.error('[POST /api/sync] error:', err);
       res.status(500).json({ status: 'error', message: 'Gagal menyinkronkan data ke server.' });
+    }
+  });
+
+  // GET /api/admin-recovery — Check whether an admin recovery key is configured (never leaks secrets)
+  app.get('/api/admin-recovery', (_req, res) => {
+    try {
+      serverDb = loadServerDb();
+      const envKey = normalizeRecoveryKey(process.env.ADMIN_RECOVERY_KEY);
+      const saved = serverDb[RECOVERY_KEY_FIELD] as
+        | { algo?: string; salt?: string; hash?: string; updatedAt?: string }
+        | undefined;
+      const hasEnv = envKey.length >= 6;
+      const hasSaved = Boolean(saved && saved.salt && saved.hash && saved.algo === 'scrypt');
+      const source = hasEnv && hasSaved ? 'env+saved' : hasEnv ? 'env' : hasSaved ? 'saved' : 'none';
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        status: 'ok',
+        configured: hasEnv || hasSaved,
+        source,
+        updatedAt: saved?.updatedAt ?? null,
+      });
+    } catch (err) {
+      console.error('[GET /api/admin-recovery] error:', err);
+      res.status(500).json({ status: 'error', message: 'Gagal memeriksa status pemulihan admin.' });
+    }
+  });
+
+  // POST /api/admin-recovery — Setup recovery key (requires current admin password) or recover admin account
+  app.post('/api/admin-recovery', (req, res) => {
+    try {
+      const body = req.body as Record<string, unknown> | undefined;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        res.status(400).json({ status: 'error', message: 'Format permintaan tidak valid.' });
+        return;
+      }
+
+      const clientIp = getClientIp(req);
+      const action = body.action === 'setup' ? 'setup' : 'recover';
+      serverDb = loadServerDb();
+      const users = Array.isArray(serverDb.users)
+        ? (serverDb.users as Array<Record<string, unknown>>)
+        : [];
+
+      if (action === 'setup') {
+        const currentPassword = String(body.currentPassword ?? '');
+        const recoveryKey = normalizeRecoveryKey(body.recoveryKey);
+        const adminUserId = typeof body.adminUserId === 'string' ? body.adminUserId : '';
+
+        const adminUser =
+          users.find((u) => u && u.role === 'admin' && (!adminUserId || u.id === adminUserId)) ||
+          users.find((u) => u && u.role === 'admin');
+
+        if (!adminUser) {
+          res.status(404).json({ status: 'error', message: 'Akun admin tidak ditemukan di server.' });
+          return;
+        }
+        if (!currentPassword || !timingSafeEqualText(String(adminUser.password ?? ''), currentPassword)) {
+          res.status(401).json({ status: 'error', message: 'Password admin saat ini tidak sesuai.' });
+          return;
+        }
+        if (recoveryKey.length < 8) {
+          res.status(400).json({ status: 'error', message: 'Kode pemulihan minimal 8 karakter.' });
+          return;
+        }
+
+        const salt = crypto.randomBytes(16).toString('hex');
+        const hash = hashRecoveryKeyScrypt(recoveryKey, salt);
+        const updatedAt = new Date().toISOString();
+
+        serverDb[RECOVERY_KEY_FIELD] = {
+          algo: 'scrypt',
+          salt,
+          hash,
+          updatedAt,
+        };
+        saveServerDb(serverDb);
+
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+          status: 'saved',
+          configured: true,
+          updatedAt,
+          message: 'Kode pemulihan admin berhasil disimpan dengan aman di server.',
+        });
+        return;
+      }
+
+      // Action: recover (rate-limited)
+      const rate = checkRecoveryRateLimit(clientIp);
+      if (!rate.allowed) {
+        res.status(429).json({
+          status: 'error',
+          message: `Terlalu banyak percobaan gagal. Silakan coba lagi dalam ${Math.ceil((rate.retryAfterSec || 60) / 60)} menit.`,
+        });
+        return;
+      }
+
+      const recoveryKey = normalizeRecoveryKey(body.recoveryKey);
+      const newPassword = String(body.newPassword ?? '');
+      const rawNewUsername =
+        typeof body.newUsername === 'string'
+          ? body.newUsername.trim().toLowerCase().replace(/\s+/g, '.')
+          : '';
+
+      if (!recoveryKey) {
+        res.status(400).json({ status: 'error', message: 'Masukkan Kode Pemulihan Admin.' });
+        return;
+      }
+      if (newPassword.length < 6) {
+        res.status(400).json({ status: 'error', message: 'Password admin baru minimal 6 karakter.' });
+        return;
+      }
+
+      const envKey = normalizeRecoveryKey(process.env.ADMIN_RECOVERY_KEY);
+      const saved = serverDb[RECOVERY_KEY_FIELD] as
+        | { algo?: string; salt?: string; hash?: string }
+        | undefined;
+      const hasEnv = envKey.length >= 6;
+      const hasSaved = Boolean(saved && saved.salt && saved.hash && saved.algo === 'scrypt');
+
+      if (!hasEnv && !hasSaved) {
+        res.status(400).json({
+          status: 'not_configured',
+          message:
+            'Kode Pemulihan Admin belum diatur. Atur terlebih dahulu di menu Profil Saya Admin atau tambahkan secret ADMIN_RECOVERY_KEY pada Environment Variables hosting Anda.',
+        });
+        return;
+      }
+
+      let valid = false;
+      if (hasEnv && timingSafeEqualText(envKey, recoveryKey)) {
+        valid = true;
+      }
+      if (!valid && hasSaved && saved?.salt && saved?.hash) {
+        const candidateHash = hashRecoveryKeyScrypt(recoveryKey, saved.salt);
+        if (timingSafeEqualText(candidateHash, saved.hash)) {
+          valid = true;
+        }
+      }
+
+      if (!valid) {
+        recordRecoveryFailure(clientIp);
+        res.status(401).json({ status: 'error', message: 'Kode Pemulihan Admin tidak valid.' });
+        return;
+      }
+
+      const adminIdx = users.findIndex(
+        (u) => u && u.role === 'admin' && String(u.username ?? '').toLowerCase() === 'admin'
+      );
+      const targetIdx = adminIdx >= 0 ? adminIdx : users.findIndex((u) => u && u.role === 'admin');
+
+      if (targetIdx < 0) {
+        res.status(404).json({
+          status: 'error',
+          message: 'Tidak ada akun administrator yang terdaftar di database server.',
+        });
+        return;
+      }
+
+      const targetAdmin = { ...users[targetIdx] };
+      const finalUsername = rawNewUsername || String(targetAdmin.username ?? 'admin');
+
+      if (finalUsername.length < 3) {
+        res.status(400).json({ status: 'error', message: 'Username baru minimal 3 karakter.' });
+        return;
+      }
+
+      const duplicate = users.some(
+        (u, idx) =>
+          idx !== targetIdx && u && String(u.username ?? '').toLowerCase() === finalUsername
+      );
+      if (duplicate) {
+        res.status(409).json({
+          status: 'error',
+          message: `Username "${finalUsername}" sudah digunakan oleh akun lain.`,
+        });
+        return;
+      }
+
+      targetAdmin.username = finalUsername;
+      targetAdmin.password = newPassword;
+      targetAdmin.aktif = true;
+
+      const updatedUsers = [...users];
+      updatedUsers[targetIdx] = targetAdmin;
+      serverDb.users = updatedUsers;
+      serverDb.lastSyncedAt = new Date().toISOString();
+      saveServerDb(serverDb);
+      clearRecoveryFailures(clientIp);
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        status: 'recovered',
+        username: String(targetAdmin.username),
+        nama: String(targetAdmin.nama ?? 'Administrator'),
+        message: 'Akun admin berhasil dipulihkan. Silakan masuk dengan username dan password baru Anda.',
+      });
+    } catch (err) {
+      console.error('[POST /api/admin-recovery] error:', err);
+      res.status(500).json({ status: 'error', message: 'Gagal memproses pemulihan akun admin.' });
     }
   });
 

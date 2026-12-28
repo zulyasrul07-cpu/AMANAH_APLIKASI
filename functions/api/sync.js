@@ -1,3 +1,11 @@
+const INTERNAL_BLOCKED_KEYS = new Set([
+  'adminRecovery',
+  'admin_recovery',
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
 export async function onRequestGet({ env }) {
   try {
     const data = {};
@@ -5,6 +13,7 @@ export async function onRequestGet({ env }) {
     
     if (stateRows && stateRows.length > 0) {
       for (const row of stateRows) {
+        if (INTERNAL_BLOCKED_KEYS.has(row.collection)) continue;
         try {
           const parsed = JSON.parse(row.data_json);
           // Abaikan jika isinya array kosong [] atau null agar frontend memuat data awal
@@ -17,7 +26,10 @@ export async function onRequestGet({ env }) {
     }
 
     return new Response(JSON.stringify({ status: 'ok', data }), {
-      headers: { 'Content-Type': 'application/json' }
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      }
     });
   } catch (err) {
     return new Response(JSON.stringify({ status: 'error', message: err.message }), {
@@ -45,7 +57,7 @@ export async function onRequestPost({ request, env }) {
       const touched = new Set();
       for (const item of payload.queue) {
         const { table, action, record } = item;
-        if (!table || !record) continue;
+        if (!table || INTERNAL_BLOCKED_KEYS.has(table) || !record) continue;
         if (!Array.isArray(currentState[table])) currentState[table] = [];
 
         if (action === 'delete') {
@@ -68,7 +80,16 @@ export async function onRequestPost({ request, env }) {
                    : (payload.data && typeof payload.data === 'object') ? payload.data
                    : payload;
 
-    const ignoredKeys = new Set(['queue', 'state', 'data', 'status', 'action', 'table', 'record']);
+    const ignoredKeys = new Set([
+      'queue',
+      'state',
+      'data',
+      'status',
+      'action',
+      'table',
+      'record',
+      ...INTERNAL_BLOCKED_KEYS,
+    ]);
     for (const [col, val] of Object.entries(snapshot)) {
       if (ignoredKeys.has(col) || val === null || val === undefined) continue;
       // Jangan timpa data yang sudah ada dengan array kosong []

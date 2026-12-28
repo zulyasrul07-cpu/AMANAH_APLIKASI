@@ -65,6 +65,7 @@ interface AppContextValue {
   ) => void;
   toggleSimulatedOffline: () => void;
   syncNow: (options?: { silent?: boolean }) => Promise<void>;
+  refreshFromServer: () => Promise<boolean>;
   clearSyncedHistory: () => void;
   openPrint: (doc: PrintDocumentType) => void;
   closePrint: () => void;
@@ -362,6 +363,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [notify, pushStateSnapshot]
   );
+
+  const refreshFromServer = useCallback(async (): Promise<boolean> => {
+    const currentDb = dbRef.current;
+    if (!currentDb) return false;
+    try {
+      const payload = await fetchServerSync();
+      if (!payload) return false;
+      const merged = mergeServerPayloadWithBackfill(payload, currentDb);
+      if (!merged) return false;
+      const nextDb = merged.db;
+      lastPushedHashRef.current = computeSyncSnapshotHash(nextDb);
+      dbRef.current = nextDb;
+      setDb(nextDb);
+      await saveDatabase(nextDb);
+      setServerReachable(true);
+      setCloudSyncStatus('saved');
+      setLastCloudSyncAt(nextDb.lastSyncedAt || new Date().toISOString());
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
 
   // Initial load: check local & GET /api/sync; auto-seed dummy santri/kelas/ustadz/wali if still empty and POST immediately
   useEffect(() => {
@@ -766,6 +789,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateDb,
         toggleSimulatedOffline,
         syncNow,
+        refreshFromServer,
         clearSyncedHistory,
         openPrint,
         closePrint,

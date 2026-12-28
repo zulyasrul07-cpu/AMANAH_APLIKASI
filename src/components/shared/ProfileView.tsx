@@ -1,7 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Eye, EyeOff, KeyRound, Save, Trash2, User } from 'lucide-react';
+import {
+  Camera,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
+  RefreshCw,
+  Save,
+  ShieldCheck,
+  Trash2,
+  User,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { GoldWaveFooter, MosqueSilhouette, PersonAvatar } from './IslamicDecor';
+
+function generateReadableRecoveryKey(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(12);
+  window.crypto.getRandomValues(bytes);
+  let chars = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    chars += alphabet[bytes[i] % alphabet.length];
+  }
+  return `TPQ-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+}
 
 export const ProfileView: React.FC = () => {
   const { db, currentUser, updateDb, notify } = useApp();
@@ -34,6 +57,39 @@ export const ProfileView: React.FC = () => {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
+
+  // Admin emergency recovery key setup
+  const [recoveryStatus, setRecoveryStatus] = useState<{
+    configured: boolean;
+    source: string;
+    updatedAt: string | null;
+  } | null>(null);
+  const [recAdminPass, setRecAdminPass] = useState('');
+  const [recKeyInput, setRecKeyInput] = useState('');
+  const [recSaving, setRecSaving] = useState(false);
+  const [savedRecKeyOnce, setSavedRecKeyOnce] = useState<string | null>(null);
+  const [copiedRecKey, setCopiedRecKey] = useState(false);
+
+  useEffect(() => {
+    if (currentUser?.role !== 'admin') return;
+    let active = true;
+    fetch('/api/admin-recovery', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { configured?: boolean; source?: string; updatedAt?: string | null } | null) => {
+        if (!active || !data) return;
+        setRecoveryStatus({
+          configured: Boolean(data.configured),
+          source: data.source || 'none',
+          updatedAt: data.updatedAt || null,
+        });
+      })
+      .catch(() => {
+        if (active) setRecoveryStatus(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.role]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -177,6 +233,62 @@ export const ProfileView: React.FC = () => {
     setNewPassword('');
     setConfirmPassword('');
     notify('Password akun Anda berhasil diubah!', 'success');
+  };
+
+  const handleSaveRecoveryKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanKey = recKeyInput.trim().replace(/\s+/g, '');
+    if (!recAdminPass) {
+      notify('Masukkan password admin saat ini untuk verifikasi.', 'warning');
+      return;
+    }
+    if (cleanKey.length < 8) {
+      notify('Kode pemulihan minimal 8 karakter.', 'warning');
+      return;
+    }
+    setRecSaving(true);
+    try {
+      const res = await fetch('/api/admin-recovery', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          action: 'setup',
+          adminUserId: currentUser.id,
+          currentPassword: recAdminPass,
+          recoveryKey: cleanKey,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        status?: string;
+        updatedAt?: string;
+        message?: string;
+      } | null;
+      if (!res.ok || data?.status !== 'saved') {
+        notify(data?.message || 'Gagal menyimpan kode pemulihan admin.', 'error');
+        return;
+      }
+      setSavedRecKeyOnce(recKeyInput.trim());
+      setRecoveryStatus({
+        configured: true,
+        source: recoveryStatus?.source === 'env' ? 'env+saved' : 'saved',
+        updatedAt: data.updatedAt || new Date().toISOString(),
+      });
+      setRecAdminPass('');
+      setRecKeyInput('');
+      notify('Kode Pemulihan Admin berhasil disimpan! Simpan salinannya di tempat aman.', 'success');
+    } catch {
+      notify('Tidak dapat terhubung ke server. Pastikan koneksi internet aktif.', 'error');
+    } finally {
+      setRecSaving(false);
+    }
+  };
+
+  const handleCopyRecoveryKey = () => {
+    if (!savedRecKeyOnce) return;
+    navigator.clipboard?.writeText(savedRecKeyOnce).catch(() => {});
+    setCopiedRecKey(true);
+    notify('Kode pemulihan berhasil disalin.', 'success');
+    window.setTimeout(() => setCopiedRecKey(false), 2000);
   };
 
   const roleLabel =
@@ -393,6 +505,114 @@ export const ProfileView: React.FC = () => {
         </div>
         <GoldWaveFooter className="w-full h-8 block" />
       </form>
+
+      {/* Kode Pemulihan Admin (Khusus Admin) */}
+      {currentUser.role === 'admin' && (
+        <form
+          onSubmit={handleSaveRecoveryKey}
+          className="bg-white border border-[#E6DFCD] rounded-3xl p-5 sm:p-6 space-y-4 text-xs islamic-card-shadow"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#F0EAD8]">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-brand" />
+              <h2 className="text-sm font-bold text-[#14251B]">Kode Pemulihan Admin (Darurat)</h2>
+            </div>
+            {recoveryStatus && (
+              <span
+                className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${
+                  recoveryStatus.configured
+                    ? 'bg-[#ECFDF5] text-[#065F46]'
+                    : 'bg-[#FFFBEB] text-[#92400E]'
+                }`}
+              >
+                {recoveryStatus.configured ? 'Aktif' : 'Belum Diatur'}
+              </span>
+            )}
+          </div>
+
+          <p className="text-[11px] text-[#687B70] leading-relaxed">
+            Gunakan kode ini di halaman Login (<strong>Lupa Username / Password? → Pemulihan Admin</strong>)
+            apabila suatu saat Anda lupa username atau password admin. Kode disimpan terenkripsi satu
+            arah di server sehingga tidak dapat dilihat kembali setelah disimpan.
+          </p>
+
+          {savedRecKeyOnce && (
+            <div className="rounded-2xl bg-[#ECFDF5] border border-[#A7F3D0] p-4 space-y-2">
+              <p className="font-semibold text-[#065F46]">
+                Catat Kode Pemulihan Anda Sekarang (hanya ditampilkan sekali):
+              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-[#A7F3D0] rounded-xl px-3.5 py-2.5">
+                <span className="font-mono font-bold text-sm text-[#0A5828] break-all">
+                  {savedRecKeyOnce}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyRecoveryKey}
+                  className="px-3 py-1.5 rounded-full bg-brand hover:bg-brand-hover text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedRecKey ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedRecKey ? 'Tersalin' : 'Salin'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block font-medium text-[#485C50] mb-1">
+                Password Admin Saat Ini
+              </label>
+              <input
+                type="password"
+                value={recAdminPass}
+                onChange={(e) => setRecAdminPass(e.target.value)}
+                placeholder="Verifikasi password admin"
+                className="w-full h-11 px-3.5 rounded-xl border border-[#DDD5BF] focus:outline-none focus:border-brand"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block font-medium text-[#485C50] mb-1">
+                Kode Pemulihan Baru
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={recKeyInput}
+                  onChange={(e) => setRecKeyInput(e.target.value)}
+                  placeholder="Min. 8 karakter"
+                  className="w-full h-11 px-3.5 rounded-xl border border-[#DDD5BF] font-mono focus:outline-none focus:border-brand"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setRecKeyInput(generateReadableRecoveryKey())}
+                  title="Buat kode acak aman"
+                  className="shrink-0 h-11 px-3 rounded-xl border border-[#DDD5BF] hover:border-brand text-[#485C50] hover:text-brand inline-flex items-center gap-1.5 font-medium cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Acak</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F0EAD8]">
+            <p className="text-[11px] text-[#687B70]">
+              Pemilik server juga dapat mengatur <code className="font-mono">ADMIN_RECOVERY_KEY</code> di Environment Variables.
+            </p>
+            <button
+              type="submit"
+              disabled={recSaving}
+              className="px-5 py-2.5 rounded-full bg-brand hover:bg-brand-hover disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-xs cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              {recSaving ? 'Menyimpan...' : recoveryStatus?.configured ? 'Perbarui Kode Pemulihan' : 'Simpan Kode Pemulihan'}
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   );
 };
