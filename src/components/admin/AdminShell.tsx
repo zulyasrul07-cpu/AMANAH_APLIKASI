@@ -20,6 +20,7 @@ import { AdminOverview } from './AdminOverview';
 import { AdminMasterData } from './AdminMasterData';
 import { AdminFinance } from './AdminFinance';
 import { AdminPayroll, AdminReports, AdminSettings } from './AdminPayrollReportsSettings';
+import { LoginScreen } from '../auth/LoginScreen';
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Beranda', icon: LayoutDashboard },
@@ -45,9 +46,18 @@ export const AdminShell: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
 
-  if (!db || !currentUser) return null;
+  const validTabs = React.useMemo(() => new Set<string>(NAV_ITEMS.map((n) => n.id)), []);
+  const resolvedTab = validTabs.has(activeTab) ? activeTab : 'overview';
 
-  const activeLabel = NAV_ITEMS.find((n) => n.id === activeTab)?.label || 'Beranda';
+  React.useEffect(() => {
+    if (!validTabs.has(activeTab)) {
+      setActiveTab('overview');
+    }
+  }, [activeTab, validTabs]);
+
+  if (!db || !currentUser) return <LoginScreen />;
+
+  const activeLabel = NAV_ITEMS.find((n) => n.id === resolvedTab)?.label || 'Beranda';
 
   const SidebarContent = (
     <div className="flex flex-col h-full bg-[#FFFEFA]">
@@ -184,15 +194,15 @@ export const AdminShell: React.FC = () => {
         </header>
 
         <main className="flex-1 px-4 py-5 pb-24 lg:pb-8 sm:px-6 lg:px-8 max-w-7xl w-full mx-auto">
-          {activeTab === 'overview' && (
+          {resolvedTab === 'overview' && (
             <AdminOverview onNavigate={setActiveTab} onOpenSync={() => setSyncOpen(true)} />
           )}
-          {activeTab === 'data' && <AdminMasterData />}
-          {activeTab === 'keuangan' && <AdminFinance />}
-          {activeTab === 'payroll' && <AdminPayroll />}
-          {activeTab === 'laporan' && <AdminReports />}
-          {activeTab === 'pengumuman' && <AnnouncementsView canManage />}
-          {activeTab === 'pengaturan' && <AdminSettings />}
+          {resolvedTab === 'data' && <AdminMasterData />}
+          {resolvedTab === 'keuangan' && <AdminFinance />}
+          {resolvedTab === 'payroll' && <AdminPayroll />}
+          {resolvedTab === 'laporan' && <AdminReports />}
+          {resolvedTab === 'pengumuman' && <AnnouncementsView canManage />}
+          {resolvedTab === 'pengaturan' && <AdminSettings />}
         </main>
       </div>
 

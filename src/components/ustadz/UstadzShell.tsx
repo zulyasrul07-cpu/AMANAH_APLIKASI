@@ -42,6 +42,7 @@ import {
 import { BrandLogo, SyncDrawer, SyncStatusButton } from '../shared/UiPrimitives';
 import { QrScannerModal } from './QrScannerModal';
 import { TeacherSettingsView } from './TeacherSettingsView';
+import { LoginScreen } from '../auth/LoginScreen';
 
 type UstadzTab =
   | 'beranda'
@@ -53,6 +54,18 @@ type UstadzTab =
   | 'pengaturan'
   | 'profil'
   | 'pengumuman';
+
+const VALID_USTADZ_TABS = new Set<string>([
+  'beranda',
+  'absensi',
+  'mengajar',
+  'setoran',
+  'raport',
+  'gaji',
+  'pengaturan',
+  'profil',
+  'pengumuman',
+]);
 
 const DESKTOP_NAV = [
   { id: 'beranda', label: 'Beranda', icon: Home },
@@ -158,7 +171,15 @@ export const UstadzShell: React.FC = () => {
     setRapKomponenScores(nextMap);
   }, [db, rapSantriId]);
 
-  if (!db || !currentUser) return null;
+  const activeTab: UstadzTab = VALID_USTADZ_TABS.has(tab) ? tab : 'beranda';
+
+  useEffect(() => {
+    if (!VALID_USTADZ_TABS.has(tab)) {
+      setTab('beranda');
+    }
+  }, [tab]);
+
+  if (!db || !currentUser) return <LoginScreen />;
 
   const classSantri = db.santri.filter((s) => s.kelasId === selectedKelas);
   const today = todayISO();
@@ -500,7 +521,7 @@ export const UstadzShell: React.FC = () => {
       {/* Deep Emerald Sticky Header */}
       <header className="sticky top-0 z-30 h-15 bg-brand text-white px-4 lg:px-8 flex items-center justify-between gap-3 shadow-sm">
         <div className="flex items-center gap-2.5 min-w-0">
-          {tab !== 'beranda' ? (
+          {activeTab !== 'beranda' ? (
             <button
               type="button"
               onClick={() => setTab('beranda')}
@@ -516,7 +537,7 @@ export const UstadzShell: React.FC = () => {
           )}
           <div className="min-w-0">
             <p className="text-sm font-bold truncate leading-tight">
-              {pageTitle[tab]}
+              {pageTitle[activeTab]}
             </p>
             <p className="text-[11px] text-[#D7ECDF] truncate leading-tight">
               {db.settings.namaTpq}
@@ -573,7 +594,7 @@ export const UstadzShell: React.FC = () => {
 
       <main className="max-w-5xl mx-auto px-4 lg:px-6 pt-5 space-y-5">
         {/* TAB 0: BERANDA USTADZ (Matching Reference Ustadz/Ustadzah Screen) */}
-        {tab === 'beranda' && (
+        {activeTab === 'beranda' && (
           <div className="space-y-5">
             {/* Profile Card */}
             <div className="bg-white border border-[#E6DFCD] rounded-3xl p-4 sm:p-5 flex items-center gap-4 islamic-card-shadow">

@@ -351,92 +351,110 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Initial load: check local & GET /api/sync; auto-seed dummy santri/kelas/ustadz/wali if still empty and POST immediately
   useEffect(() => {
     let active = true;
-    loadDatabase().then(async (loaded) => {
-      if (!active) return;
+    let bootCompleted = false;
 
-      const localHash = computeSyncSnapshotHash(loaded);
-      dbRef.current = loaded;
-      setDb(loaded);
+    const bootFallbackTimer = window.setTimeout(() => {
+      if (!active || bootCompleted) return;
+      bootCompleted = true;
+      const fallbackSeed = createSeedDatabase();
+      dbRef.current = fallbackSeed;
+      setDb(fallbackSeed);
       setReady(true);
-      refreshQueueState();
+      setCloudSyncStatus('local');
+      hydratedRef.current = true;
+    }, 2000);
 
-      if (typeof navigator === 'undefined' || !navigator.onLine) {
-        const { db: ensuredOffline, seeded } = fillEmptyWithSeed(loaded);
-        if (seeded) {
-          await saveDatabase(ensuredOffline);
-          if (!active) return;
-          dbRef.current = ensuredOffline;
-          setDb(ensuredOffline);
+    loadDatabase()
+      .catch(() => createSeedDatabase())
+      .then(async (loaded) => {
+        if (!active) return;
+        bootCompleted = true;
+        window.clearTimeout(bootFallbackTimer);
+
+        const localHash = computeSyncSnapshotHash(loaded);
+        dbRef.current = loaded;
+        setDb(loaded);
+        setReady(true);
+        refreshQueueState();
+
+        if (typeof navigator === 'undefined' || !navigator.onLine) {
+          const { db: ensuredOffline, seeded } = fillEmptyWithSeed(loaded);
+          if (seeded) {
+            await saveDatabase(ensuredOffline);
+            if (!active) return;
+            dbRef.current = ensuredOffline;
+            setDb(ensuredOffline);
+          }
+          lastPushedHashRef.current = localHash;
+          setServerReachable(false);
+          setCloudSyncStatus('offline');
+          hydratedRef.current = true;
+          return;
         }
-        lastPushedHashRef.current = localHash;
-        setServerReachable(false);
-        setCloudSyncStatus('offline');
-        hydratedRef.current = true;
-        return;
-      }
 
-      const pendingAtBoot = loadOfflineQueue();
-      let candidateDb: AppDatabase = loaded;
-      let shouldPushInitialState = false;
+        const pendingAtBoot = loadOfflineQueue();
+        let candidateDb: AppDatabase = loaded;
+        let shouldPushInitialState = false;
 
-      if (pendingAtBoot.length > 0) {
-        // Local has unsent offline mutations — preserve them and push full state to server
-        shouldPushInitialState = true;
-      } else {
-        try {
-          const serverPayload = await fetchServerSync();
-          if (!active) return;
-          if (serverPayload) {
-            const merged = mergeServerPayloadWithBackfill(serverPayload, loaded);
-            if (merged) {
-              candidateDb = merged.db;
-              setServerReachable(true);
-              if (merged.backfillItems.length > 0) {
-                shouldPushInitialState = true;
-                setOfflineQueueItems(enqueueOfflineItemsOnce(merged.backfillItems));
+        if (pendingAtBoot.length > 0) {
+          // Local has unsent offline mutations — preserve them and push full state to server
+          shouldPushInitialState = true;
+        } else {
+          try {
+            const serverPayload = await fetchServerSync();
+            if (!active) return;
+            if (serverPayload) {
+              const merged = mergeServerPayloadWithBackfill(serverPayload, loaded);
+              if (merged) {
+                candidateDb = merged.db;
+                setServerReachable(true);
+                if (merged.backfillItems.length > 0) {
+                  shouldPushInitialState = true;
+                  setOfflineQueueItems(enqueueOfflineItemsOnce(merged.backfillItems));
+                }
               }
+            } else {
+              setServerReachable(false);
+              setCloudSyncStatus('local');
             }
-          } else {
+          } catch {
+            if (!active) return;
             setServerReachable(false);
             setCloudSyncStatus('local');
           }
-        } catch {
-          if (!active) return;
-          setServerReachable(false);
-          setCloudSyncStatus('local');
         }
-      }
 
-      // If santri (or kelas) is still empty in both LocalStorage and GET /api/sync,
-      // automatically seed initial dummy data and immediately POST { state } to /api/sync.
-      const { db: finalDb, seeded } = fillEmptyWithSeed(candidateDb);
-      if (seeded) {
-        shouldPushInitialState = true;
-      }
+        // If santri (or kelas) is still empty in both LocalStorage and GET /api/sync,
+        // automatically seed initial dummy data and immediately POST { state } to /api/sync.
+        const { db: finalDb, seeded } = fillEmptyWithSeed(candidateDb);
+        if (seeded) {
+          shouldPushInitialState = true;
+        }
 
-      await saveDatabase(finalDb);
-      if (!active) return;
-      dbRef.current = finalDb;
-      setDb(finalDb);
+        await saveDatabase(finalDb);
+        if (!active) return;
+        dbRef.current = finalDb;
+        setDb(finalDb);
 
-      if (shouldPushInitialState) {
-        hydratedRef.current = true;
-        await pushStateSnapshot(finalDb, {
-          silent: !seeded && pendingAtBoot.length === 0,
-          successMessage: seeded
-            ? 'Data contoh awal berhasil dimuat & tersimpan di Cloud.'
-            : 'Data berhasil disinkronkan ke Cloud.',
-        });
-      } else {
-        lastPushedHashRef.current = computeSyncSnapshotHash(finalDb);
-        setCloudSyncStatus((prev) => (prev === 'local' ? 'local' : 'saved'));
-        setLastCloudSyncAt(finalDb.lastSyncedAt || new Date().toISOString());
-        hydratedRef.current = true;
-      }
-    });
+        if (shouldPushInitialState) {
+          hydratedRef.current = true;
+          await pushStateSnapshot(finalDb, {
+            silent: !seeded && pendingAtBoot.length === 0,
+            successMessage: seeded
+              ? 'Data contoh awal berhasil dimuat & tersimpan di Cloud.'
+              : 'Data berhasil disinkronkan ke Cloud.',
+          });
+        } else {
+          lastPushedHashRef.current = computeSyncSnapshotHash(finalDb);
+          setCloudSyncStatus((prev) => (prev === 'local' ? 'local' : 'saved'));
+          setLastCloudSyncAt(finalDb.lastSyncedAt || new Date().toISOString());
+          hydratedRef.current = true;
+        }
+      });
 
     return () => {
       active = false;
+      window.clearTimeout(bootFallbackTimer);
       if (autoSaveTimerRef.current !== null) {
         window.clearTimeout(autoSaveTimerRef.current);
       }

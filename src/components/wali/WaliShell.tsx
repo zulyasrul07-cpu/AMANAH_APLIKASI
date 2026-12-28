@@ -37,6 +37,7 @@ import {
   PersonAvatar,
 } from '../shared/IslamicDecor';
 import { BrandLogo, Modal, SyncDrawer, SyncStatusButton } from '../shared/UiPrimitives';
+import { LoginScreen } from '../auth/LoginScreen';
 
 type WaliTab =
   | 'beranda'
@@ -47,6 +48,17 @@ type WaliTab =
   | 'dokumen'
   | 'profil'
   | 'pengumuman';
+
+const VALID_WALI_TABS = new Set<string>([
+  'beranda',
+  'tagihan',
+  'absensi',
+  'hafalan',
+  'mutabaah',
+  'dokumen',
+  'profil',
+  'pengumuman',
+]);
 
 const DESKTOP_NAV = [
   { id: 'beranda', label: 'Beranda', icon: Home },
@@ -93,7 +105,83 @@ export const WaliShell: React.FC = () => {
   // Mutaba'ah date state
   const [mtbDate, setMtbDate] = useState(todayISO());
 
-  if (!db || !currentUser || !activeChild) return null;
+  const activeTab: WaliTab = VALID_WALI_TABS.has(tab) ? tab : 'beranda';
+
+  React.useEffect(() => {
+    if (!VALID_WALI_TABS.has(tab)) {
+      setTab('beranda');
+    }
+  }, [tab]);
+
+  if (!db || !currentUser) return <LoginScreen />;
+
+  if (!activeChild) {
+    return (
+      <div className="min-h-screen bg-[#F8F5EB] pb-20 no-print">
+        <header className="sticky top-0 z-30 h-15 bg-brand text-white px-4 lg:px-8 flex items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="bg-white rounded-xl p-1 shrink-0">
+              <BrandLogo src={db.settings.logoDataUrl} alt={db.settings.namaTpq} size="sm" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-bold truncate leading-tight">Wali Murid</p>
+              <p className="text-[11px] text-[#D7ECDF] truncate leading-tight">{db.settings.namaTpq}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <SyncStatusButton onClick={() => setSyncOpen(true)} />
+            <button
+              type="button"
+              onClick={logout}
+              aria-label="Keluar"
+              className="p-2 rounded-full bg-white/12 hover:bg-[#DC2626] text-white cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+        <main className="max-w-xl mx-auto px-4 pt-10 space-y-4">
+          {activeTab === 'profil' ? (
+            <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => setTab('beranda')}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" /> Kembali
+              </button>
+              <ProfileView />
+            </div>
+          ) : (
+            <div className="bg-white border border-[#E6DFCD] rounded-3xl p-6 text-center space-y-3 islamic-card-shadow">
+              <h1 className="text-lg font-bold text-[#14251B]">Data Santri Belum Terhubung</h1>
+              <p className="text-xs text-[#687B70] leading-relaxed">
+                Akun wali <strong>{currentUser.nama}</strong> belum terhubung dengan data santri.
+                Silakan hubungi Admin TPQ untuk menautkan akun ke data ananda.
+              </p>
+              <div className="flex flex-wrap justify-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setTab('profil')}
+                  className="px-4 py-2 rounded-full border border-[#DDD5BF] text-xs font-semibold text-[#14251B] cursor-pointer"
+                >
+                  Profil Saya
+                </button>
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="px-4 py-2 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-semibold cursor-pointer"
+                >
+                  Kembali ke Login
+                </button>
+              </div>
+            </div>
+          )}
+        </main>
+        <SyncDrawer open={syncOpen} onClose={() => setSyncOpen(false)} />
+      </div>
+    );
+  }
 
   const activeKelas = db.kelas.find((k) => k.id === activeChild.kelasId);
   const childBills = db.tagihan
@@ -316,7 +404,7 @@ export const WaliShell: React.FC = () => {
       {/* Deep Emerald Header */}
       <header className="sticky top-0 z-30 h-15 bg-brand text-white px-4 lg:px-8 flex items-center justify-between gap-3 shadow-sm">
         <div className="flex items-center gap-2.5 min-w-0">
-          {tab !== 'beranda' ? (
+          {activeTab !== 'beranda' ? (
             <button
               type="button"
               onClick={() => setTab('beranda')}
@@ -331,7 +419,7 @@ export const WaliShell: React.FC = () => {
             </div>
           )}
           <div className="min-w-0">
-            <p className="text-sm font-bold truncate leading-tight">{pageTitle[tab]}</p>
+            <p className="text-sm font-bold truncate leading-tight">{pageTitle[activeTab]}</p>
             <p className="text-[11px] text-[#D7ECDF] truncate leading-tight">
               {db.settings.namaTpq}
             </p>
@@ -387,7 +475,7 @@ export const WaliShell: React.FC = () => {
 
       <main className="max-w-5xl mx-auto px-4 lg:px-6 pt-5 space-y-5">
         {/* TAB 0: BERANDA WALI MURID (Matching Reference Wali Murid Screen) */}
-        {tab === 'beranda' && (
+        {activeTab === 'beranda' && (
           <div className="space-y-5">
             {/* Parent Profile Card */}
             <div className="bg-white border border-[#E6DFCD] rounded-3xl p-4 sm:p-5 flex items-center gap-4 islamic-card-shadow">

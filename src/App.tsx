@@ -13,10 +13,23 @@ import { PrintPortal } from './components/shared/PrintDocuments';
 import { PublicReportShareView } from './components/shared/PublicReportShareView';
 import { ToastStack } from './components/shared/UiPrimitives';
 
-const AppRouter: React.FC = () => {
-  const { ready, currentUser, publicReport } = useApp();
+const MAX_LOADING_MS = 2000;
 
-  if (!ready) {
+const AppRouter: React.FC = () => {
+  const { ready, db, currentUser, publicReport } = useApp();
+  const [loadingTimedOut, setLoadingTimedOut] = React.useState(false);
+
+  React.useEffect(() => {
+    if (ready) return;
+    const timer = window.setTimeout(() => {
+      setLoadingTimedOut(true);
+    }, MAX_LOADING_MS);
+    return () => window.clearTimeout(timer);
+  }, [ready]);
+
+  const isLoading = !ready && !loadingTimedOut;
+
+  if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F6F8F7]">
         <div className="text-center space-y-2">
@@ -27,7 +40,7 @@ const AppRouter: React.FC = () => {
     );
   }
 
-  if (publicReport?.active) {
+  if (publicReport?.active && db) {
     return (
       <>
         <PublicReportShareView />
@@ -36,17 +49,24 @@ const AppRouter: React.FC = () => {
     );
   }
 
+  const normalizedRole = String(currentUser?.role ?? '').trim().toLowerCase();
+
+  let activeScreen: React.ReactNode;
+  if (!currentUser || !db) {
+    activeScreen = <LoginScreen />;
+  } else if (normalizedRole === 'admin') {
+    activeScreen = <AdminShell />;
+  } else if (normalizedRole === 'ustadz') {
+    activeScreen = <UstadzShell />;
+  } else if (normalizedRole === 'wali') {
+    activeScreen = <WaliShell />;
+  } else {
+    activeScreen = <LoginScreen />;
+  }
+
   return (
     <>
-      {!currentUser ? (
-        <LoginScreen />
-      ) : currentUser.role === 'admin' ? (
-        <AdminShell />
-      ) : currentUser.role === 'ustadz' ? (
-        <UstadzShell />
-      ) : (
-        <WaliShell />
-      )}
+      {activeScreen}
       <PrintPortal />
       <ToastStack />
     </>

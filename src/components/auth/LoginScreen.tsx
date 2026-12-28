@@ -16,8 +16,15 @@ export const LoginScreen: React.FC = () => {
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState('');
 
-  if (!db) return null;
-  const s = db.settings;
+  const s = db?.settings ?? {
+    namaTpq: 'AMANAH TPQ',
+    nomorStatistik: 'NSPQ TPQ',
+    tagline: "Bersama Membangun Generasi Qur'ani",
+    alamat: 'Indonesia',
+    kota: '',
+    logoDataUrl: '',
+  };
+  const users = Array.isArray(db?.users) ? db.users : [];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -204,7 +211,7 @@ export const LoginScreen: React.FC = () => {
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {demoAccounts.map((acc) => {
-                  const account = db.users.find((u) => u.id === acc.id);
+                  const account = users.find((u) => u.id === acc.id);
                   if (!account || account.aktif === false) return null;
                   const Icon = acc.icon;
                   return (
