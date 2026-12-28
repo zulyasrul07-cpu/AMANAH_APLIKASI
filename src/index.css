@@ -124,11 +124,31 @@
   animation: scan-line 2.2s ease-in-out infinite;
 }
 
+/* CR80 Standard ID Card Grid (85.6mm x 54mm, 2 cols x 4 rows = 8 cards/A4) */
+.id-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 85.6mm);
+  gap: 5mm;
+  justify-content: center;
+}
+
+.id-card-cr80 {
+  width: 85.6mm;
+  height: 54mm;
+  box-sizing: border-box;
+}
+
+@media screen and (max-width: 720px) {
+  .id-card-grid {
+    grid-template-columns: minmax(0, 85.6mm);
+  }
+}
+
 /* Print Layout — Formal Institutional Documents */
 @media print {
   @page {
     size: A4 portrait;
-    margin: 14mm;
+    margin: 12mm;
   }
 
   body {
@@ -165,6 +185,21 @@
     box-shadow: none !important;
     border-radius: 0 !important;
     background: #FFFFFF !important;
+  }
+
+  .id-card-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, 85.6mm) !important;
+    gap: 5mm !important;
+    justify-content: center !important;
+    margin: 0 auto !important;
+  }
+
+  .id-card-cr80 {
+    width: 85.6mm !important;
+    height: 54mm !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
   .print-avoid-break {

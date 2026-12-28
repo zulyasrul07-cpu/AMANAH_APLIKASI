@@ -44,6 +44,8 @@ export const AdminMasterData: React.FC = () => {
   const [tab, setTab] = useState<Tab>('santri');
   const [search, setSearch] = useState('');
   const [genderFilter, setGenderFilter] = useState<'all' | 'L' | 'P'>('all');
+  const [kelasFilter, setKelasFilter] = useState<string>('all');
+  const [selectedSantriIds, setSelectedSantriIds] = useState<string[]>([]);
   const [akunFilter, setAkunFilter] = useState<'all' | 'aktif' | 'nonaktif'>('all');
 
   // CRUD modals
@@ -550,6 +552,7 @@ export const AdminMasterData: React.FC = () => {
 
   const santriFiltered = (db.santri || []).filter((s) => {
     if (genderFilter !== 'all' && s.jenisKelamin !== genderFilter) return false;
+    if (kelasFilter !== 'all' && s.kelasId !== kelasFilter) return false;
     if (!q) return true;
     const wali = (db.wali || []).find((w) => w.id === s.waliId);
     const kls = (db.kelas || []).find((k) => k.id === s.kelasId);
@@ -560,6 +563,36 @@ export const AdminMasterData: React.FC = () => {
       safeLower(kls?.nama).includes(q)
     );
   });
+
+  const visibleSantriIds = santriFiltered.map((s) => s.id);
+  const allVisibleSelected =
+    visibleSantriIds.length > 0 && visibleSantriIds.every((id) => selectedSantriIds.includes(id));
+
+  const toggleSelectSantri = (id: string) => {
+    setSelectedSantriIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelectedSantriIds((prev) => {
+      if (allVisibleSelected) {
+        return prev.filter((id) => !visibleSantriIds.includes(id));
+      }
+      const next = new Set([...prev, ...visibleSantriIds]);
+      return Array.from(next);
+    });
+  };
+
+  const handleOpenPrintCards = () => {
+    const validSelected = selectedSantriIds.filter((id) => db.santri.some((s) => s.id === id));
+    const targetIds = validSelected.length > 0 ? validSelected : visibleSantriIds;
+    if (targetIds.length === 0) {
+      notify('Tidak ada santri yang bisa dicetak kartunya.', 'warning');
+      return;
+    }
+    openPrint({ type: 'kartu_santri', santriIds: targetIds });
+  };
 
   const ustadzFiltered = (db.ustadz || []).filter(
     (u) => !q || safeLower(u.nama).includes(q) || safeLower(u.nip).includes(q)
@@ -813,13 +846,13 @@ export const AdminMasterData: React.FC = () => {
             <>
               <button
                 type="button"
-                onClick={() =>
-                  openPrint({ type: 'kartu_santri', santriIds: santriFiltered.map((s) => s.id) })
-                }
+                onClick={handleOpenPrintCards}
                 className="px-4 py-2 rounded-full bg-white border border-[#DDD5BF] hover:border-brand text-xs font-medium text-[#14251B] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <QrCode className="w-4 h-4 text-[#485C50]" />
-                Cetak Kartu QR
+                {selectedSantriIds.length > 0
+                  ? `Cetak Kartu QR (${selectedSantriIds.length})`
+                  : 'Cetak Kartu QR'}
               </button>
               <button
                 type="button"
@@ -953,9 +986,33 @@ export const AdminMasterData: React.FC = () => {
               </button>
             ))}
           </div>
-          <span className="text-xs text-[#687B70] font-medium">
-            Menampilkan {santriFiltered.length} santri
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter kelas"
+              value={kelasFilter}
+              onChange={(e) => setKelasFilter(e.target.value)}
+              className="h-9 px-3 rounded-full bg-white border border-[#E6DFCD] text-xs text-[#14251B] font-medium focus:outline-none focus:border-brand cursor-pointer"
+            >
+              <option value="all">Semua Kelas</option>
+              {db.kelas.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.nama}
+                </option>
+              ))}
+            </select>
+            {selectedSantriIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedSantriIds([])}
+                className="text-xs font-semibold text-brand hover:underline cursor-pointer"
+              >
+                Hapus pilihan ({selectedSantriIds.length})
+              </button>
+            )}
+            <span className="text-xs text-[#687B70] font-medium">
+              Menampilkan {santriFiltered.length} santri
+            </span>
+          </div>
         </div>
       )}
 
@@ -1003,6 +1060,15 @@ export const AdminMasterData: React.FC = () => {
               <table className="w-full text-xs">
                 <thead className="bg-[#FAF7EE] text-[#485C50] border-b border-[#E6DFCD]">
                   <tr>
+                    <th className="py-3 pl-4 pr-2 text-left w-10">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAllVisible}
+                        aria-label="Pilih semua santri"
+                        className="w-4 h-4 accent-[#0A5828] rounded cursor-pointer"
+                      />
+                    </th>
                     <th className="py-3 px-4 text-left font-semibold">Santri</th>
                     <th className="py-3 px-4 text-left font-semibold">NIS</th>
                     <th className="py-3 px-4 text-left font-semibold">Kelas</th>
@@ -1016,8 +1082,21 @@ export const AdminMasterData: React.FC = () => {
                   {santriFiltered.map((st) => {
                     const kls = db.kelas.find((k) => k.id === st.kelasId);
                     const wali = db.wali.find((w) => w.id === st.waliId);
+                    const isChecked = selectedSantriIds.includes(st.id);
                     return (
-                      <tr key={st.id} className="hover:bg-[#FCF9F0]">
+                      <tr
+                        key={st.id}
+                        className={`hover:bg-[#FCF9F0] ${isChecked ? 'bg-[#F0FDF4]/60' : ''}`}
+                      >
+                        <td className="py-3 pl-4 pr-2">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelectSantri(st.id)}
+                            aria-label={`Pilih ${st.nama}`}
+                            className="w-4 h-4 accent-[#0A5828] rounded cursor-pointer"
+                          />
+                        </td>
                         <td className="py-3 px-4 whitespace-nowrap">
                           <div className="flex items-center gap-3">
                             <PersonAvatar

@@ -734,44 +734,124 @@ const DocumentBody: React.FC = () => {
 
   if (printDoc.type === 'kartu_santri') {
     const selected = db.santri.filter((st) => printDoc.santriIds.includes(st.id));
+    const pageSize = 8;
+    const pages: Array<typeof selected> = [];
+    for (let i = 0; i < selected.length; i += pageSize) {
+      pages.push(selected.slice(i, i + pageSize));
+    }
+
     return (
-      <div className="print-sheet text-[#14201C]">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {selected.map((st) => {
-            const kls = db.kelas.find((k) => k.id === st.kelasId);
-            return (
-              <div
-                key={st.id}
-                className="border-2 rounded-xl p-4 print-avoid-break bg-white"
-                style={{ borderColor: s.warnaTema }}
-              >
-                <div className="flex items-center gap-2.5 pb-2.5 mb-3 border-b border-[#E1E7E4]">
-                  <img
-                    src={s.logoDataUrl || DEFAULT_LOGO_PATH}
-                    alt={s.namaTpq}
-                    className="w-9 h-9 object-contain"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-bold truncate" style={{ color: s.warnaTema }}>
-                      {s.namaTpq}
-                    </p>
-                    <p className="text-[10px] text-[#6C7D76]">Kartu Absensi Santri</p>
+      <div className="print-sheet text-[#14251B] space-y-6 print:space-y-0">
+        {pages.map((pageCards, pageIdx) => (
+          <div
+            key={`page-${pageIdx}`}
+            className={`id-card-a4-page ${pageIdx > 0 ? 'print-page-break pt-6 print:pt-0' : ''}`}
+          >
+            <div className="mb-3 flex items-center justify-between text-[11px] text-[#687B70] print:hidden">
+              <span>
+                Halaman {pageIdx + 1} dari {pages.length} ({pageCards.length} kartu · ukuran standar 85.6mm × 54mm)
+              </span>
+              <span>8 kartu / lembar A4</span>
+            </div>
+
+            <div className="id-card-grid">
+              {pageCards.map((st) => {
+                const kls = db.kelas.find((k) => k.id === st.kelasId);
+                const qrValue = st.nis?.trim() || st.id;
+                return (
+                  <div
+                    key={st.id}
+                    className="id-card-cr80 print-avoid-break relative flex flex-col justify-between overflow-hidden rounded-[3mm] bg-white border border-dashed border-[#B7C2BC] print:border-[#94A39D]"
+                  >
+                    {/* Header with brand color, logo & institution name */}
+                    <div
+                      className="flex items-center gap-[2.2mm] px-[3.5mm] py-[2.4mm] text-white"
+                      style={{ backgroundColor: s.warnaTema }}
+                    >
+                      <div className="w-[7.2mm] h-[7.2mm] rounded-[1.5mm] bg-white p-[0.6mm] flex items-center justify-center shrink-0">
+                        <img
+                          src={s.logoDataUrl || DEFAULT_LOGO_PATH}
+                          alt={s.namaTpq}
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                      <div className="min-w-0 leading-tight">
+                        <p className="text-[7.5pt] font-bold uppercase tracking-wide truncate">
+                          {s.namaTpq}
+                        </p>
+                        <p className="text-[5.5pt] text-white/85 uppercase tracking-[0.08em]">
+                          Kartu Absensi Santri
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Body: Identity left, crisp QR right */}
+                    <div className="flex-1 flex items-center justify-between gap-[2.5mm] px-[3.5mm] py-[2.5mm] min-h-0">
+                      <div className="min-w-0 flex-1 space-y-[1.2mm]">
+                        <div>
+                          <p className="text-[5.2pt] uppercase tracking-wider text-[#687B70] font-semibold">
+                            Nama Santri
+                          </p>
+                          <p className="text-[9.5pt] font-extrabold text-[#14251B] leading-[1.15] line-clamp-2">
+                            {st.nama}
+                          </p>
+                        </div>
+                        <div className="pt-[0.5mm]">
+                          <p className="text-[5.2pt] uppercase tracking-wider text-[#687B70] font-semibold">
+                            Kelas
+                          </p>
+                          <p className="text-[7pt] font-semibold text-[#334139] truncate">
+                            {kls?.nama || '-'}
+                          </p>
+                        </div>
+                        <div className="pt-[0.5mm]">
+                          <p className="text-[5.2pt] uppercase tracking-wider text-[#687B70] font-semibold">
+                            NIS
+                          </p>
+                          <span
+                            className="inline-block font-mono text-[7pt] font-bold px-[1.8mm] py-[0.4mm] rounded-[1mm] border"
+                            style={{
+                              color: s.warnaTema,
+                              borderColor: `${s.warnaTema}40`,
+                              backgroundColor: `${s.warnaTema}10`,
+                            }}
+                          >
+                            {st.nis || st.id}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 flex flex-col items-center">
+                        <div
+                          className="p-[1.5mm] rounded-[2mm] bg-white border-[1.2px] flex items-center justify-center"
+                          style={{ borderColor: `${s.warnaTema}55` }}
+                        >
+                          <QRCodeSVG
+                            value={qrValue}
+                            size={96}
+                            level="M"
+                            className="w-[22.5mm] h-[22.5mm] block"
+                          />
+                        </div>
+                        <p className="text-[4.8pt] font-mono text-[#687B70] mt-[0.8mm] tracking-wider uppercase">
+                          Scan Absensi
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Bottom accent stripe */}
+                    <div
+                      className="h-[1.8mm] w-full"
+                      style={{
+                        background: `linear-gradient(90deg, ${s.warnaTema} 0%, #D4A72C 100%)`,
+                      }}
+                    />
                   </div>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-[#14201C] leading-snug">{st.nama}</p>
-                    <p className="text-xs font-mono text-[#4B5B55] mt-1">{st.nis}</p>
-                    <p className="text-[11px] text-[#6C7D76] mt-0.5">{kls?.nama || '-'}</p>
-                  </div>
-                  <div className="p-1.5 border border-[#E1E7E4] rounded-lg bg-white shrink-0">
-                    <QRCodeSVG value={st.nis} size={76} />
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </div>
     );
   }
@@ -783,45 +863,53 @@ export const PrintPortal: React.FC = () => {
   const { printDoc, closePrint, triggerPrint } = useApp();
   if (!printDoc) return null;
 
+  const isCards = printDoc.type === 'kartu_santri';
+
   return (
     <>
       {/* Interactive Preview Modal (hidden when printing) */}
       <div
-        className="fixed inset-0 z-[70] bg-[#0D1A15]/60 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
+        className="fixed inset-0 z-[70] bg-[#0D1A15]/60 backdrop-blur-[2px] flex items-center justify-center p-4 no-print print:hidden"
         onClick={closePrint}
       >
         <div
-          className="bg-white rounded-2xl border border-[#E1E7E4] shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden"
+          className="bg-white rounded-2xl border border-[#E1E7E4] shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex items-center justify-between gap-4 px-5 py-3.5 border-b border-[#E1E7E4] shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-[#E1E7E4] shrink-0 print:hidden">
             <div>
-              <h3 className="text-sm font-semibold text-[#14201C]">Pratinjau Dokumen Cetak</h3>
+              <h3 className="text-sm font-semibold text-[#14201C]">
+                {isCards
+                  ? `Pratinjau Cetak Kartu QR Santri (${printDoc.santriIds.length} kartu)`
+                  : 'Pratinjau Dokumen Cetak'}
+              </h3>
               <p className="text-xs text-[#6C7D76]">
-                Dilengkapi Kop Surat &amp; format siap cetak A4 / Simpan PDF
+                {isCards
+                  ? 'Ukuran standar ID Card (85.6mm × 54mm) · Otomatis tersusun 8 kartu per halaman A4'
+                  : 'Dilengkapi Kop Surat & format siap cetak A4 / Simpan PDF'}
               </p>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={triggerPrint}
-                className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                className="px-4 py-2 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
-                Cetak / Simpan PDF
+                Print / Simpan PDF
               </button>
               <button
                 type="button"
                 onClick={closePrint}
                 aria-label="Tutup pratinjau"
-                className="p-2 rounded-lg text-[#6C7D76] hover:bg-[#F1F5F3]"
+                className="p-2 rounded-full text-[#6C7D76] hover:bg-[#F1F5F3] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
           <div className="flex-1 overflow-y-auto bg-[#EEF2F0] p-4 sm:p-8">
-            <div className="bg-white shadow-sm border border-[#E1E7E4] mx-auto max-w-[210mm] p-6 sm:p-10 rounded-md">
+            <div className="bg-white shadow-sm border border-[#E1E7E4] mx-auto max-w-[210mm] p-6 sm:p-8 rounded-md">
               <DocumentBody />
             </div>
           </div>

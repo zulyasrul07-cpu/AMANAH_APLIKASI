@@ -266,15 +266,19 @@ export const UstadzShell: React.FC = () => {
   };
 
   const handleQrScan = (code: string) => {
+    const clean = code.trim().toLowerCase();
     const found = db.santri.find(
-      (s) => s.nis.toLowerCase() === code.toLowerCase() || s.id === code
+      (s) =>
+        s.nis.trim().toLowerCase() === clean ||
+        s.id.trim().toLowerCase() === clean
     );
     if (!found) {
-      notify(`Kode kartu "${code}" tidak ditemukan.`, 'error');
-      return;
+      notify(`Kode kartu "${code.trim()}" tidak ditemukan.`, 'error');
+      return null;
     }
     setAttendance(found.id, 'H', 'qr', 'Scan kartu QR');
-    notify(`${found.nama} berhasil dicatat Hadir via QR.`, 'success');
+    notify(`✅ ${found.nama} - Tercatat Hadir`, 'success');
+    return found;
   };
 
   const handleCheckInMengajar = (e: React.FormEvent) => {
