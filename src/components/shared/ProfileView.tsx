@@ -68,7 +68,7 @@ export const ProfileView: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanNama = nama.trim();
     const cleanUser = username.trim().toLowerCase();
@@ -86,23 +86,6 @@ export const ProfileView: React.FC = () => {
       return;
     }
 
-    let nextPassword = currentUser.password;
-    if (newPassword || oldPassword || confirmPassword) {
-      if (oldPassword !== currentUser.password) {
-        notify('Password lama yang Anda masukkan tidak sesuai.', 'error');
-        return;
-      }
-      if (newPassword.length < 3) {
-        notify('Password baru minimal 3 karakter.', 'warning');
-        return;
-      }
-      if (newPassword !== confirmPassword) {
-        notify('Konfirmasi password baru tidak cocok.', 'error');
-        return;
-      }
-      nextPassword = newPassword;
-    }
-
     updateDb(
       (prev) => ({
         ...prev,
@@ -112,7 +95,6 @@ export const ProfileView: React.FC = () => {
                 ...u,
                 nama: cleanNama,
                 username: cleanUser,
-                password: nextPassword,
                 telepon: telepon.trim(),
                 fotoDataUrl: fotoDataUrl || undefined,
               }
@@ -155,10 +137,46 @@ export const ProfileView: React.FC = () => {
       }
     );
 
+    notify('Profil dan informasi akun berhasil diperbarui!', 'success');
+  };
+
+  const handleChangePassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!oldPassword || !newPassword || !confirmPassword) {
+      notify('Mohon lengkapi password lama, password baru, dan konfirmasi.', 'warning');
+      return;
+    }
+    if (oldPassword !== currentUser.password) {
+      notify('Password lama yang Anda masukkan tidak sesuai.', 'error');
+      return;
+    }
+    if (newPassword.length < 4) {
+      notify('Password baru minimal 4 karakter.', 'warning');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      notify('Konfirmasi password baru tidak cocok.', 'error');
+      return;
+    }
+
+    updateDb(
+      (prev) => ({
+        ...prev,
+        users: prev.users.map((u) =>
+          u.id === currentUser.id ? { ...u, password: newPassword } : u
+        ),
+      }),
+      {
+        action: 'update',
+        entity: 'Ganti Password',
+        summary: `${currentUser.username} memperbarui password akun`,
+      }
+    );
+
     setOldPassword('');
     setNewPassword('');
     setConfirmPassword('');
-    notify('Profil dan akun berhasil diperbarui!', 'success');
+    notify('Password akun Anda berhasil diubah!', 'success');
   };
 
   const roleLabel =
@@ -169,7 +187,8 @@ export const ProfileView: React.FC = () => {
       : 'Wali Santri';
 
   return (
-    <form onSubmit={handleSave} className="space-y-5 max-w-3xl mx-auto">
+    <div className="space-y-5 max-w-3xl mx-auto">
+      <form onSubmit={handleSaveProfile} className="space-y-5">
       {/* Header Card */}
       <div className="relative overflow-hidden islamic-hero-gradient rounded-3xl p-6 text-white islamic-card-shadow">
         <MosqueSilhouette
@@ -288,16 +307,29 @@ export const ProfileView: React.FC = () => {
               </div>
             </>
           )}
+          </div>
+          <div className="flex justify-end pt-2 border-t border-[#F0EAD8]">
+            <button
+              type="submit"
+              className="px-6 py-2.5 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-semibold inline-flex items-center gap-2 shadow-xs cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              Simpan Profil
+            </button>
+          </div>
         </div>
-      </div>
+      </form>
 
-      {/* Keamanan / Ganti Password */}
-      <div className="bg-white border border-[#E6DFCD] rounded-3xl overflow-hidden islamic-card-shadow">
+      {/* Keamanan / Ganti Password (Standalone Form) */}
+      <form
+        onSubmit={handleChangePassword}
+        className="bg-white border border-[#E6DFCD] rounded-3xl overflow-hidden islamic-card-shadow"
+      >
         <div className="p-5 sm:p-6 space-y-4 text-xs">
           <div className="flex items-center justify-between pb-2.5 border-b border-[#F0EAD8]">
             <div className="flex items-center gap-2">
               <KeyRound className="w-4 h-4 text-[#B5891B]" />
-              <h2 className="text-sm font-bold text-[#14251B]">Ganti Password (Opsional)</h2>
+              <h2 className="text-sm font-bold text-[#14251B]">Ganti Password</h2>
             </div>
             <button
               type="button"
@@ -310,7 +342,7 @@ export const ProfileView: React.FC = () => {
           </div>
 
           <p className="text-[11px] text-[#687B70]">
-            Biarkan kosong apabila Anda tidak ingin mengubah password login saat ini.
+            Ubah password bawaan Anda secara berkala agar akun tetap aman.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -320,8 +352,9 @@ export const ProfileView: React.FC = () => {
                 type={showPass ? 'text' : 'password'}
                 value={oldPassword}
                 onChange={(e) => setOldPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder="Masukkan password lama"
                 className="w-full h-11 px-3.5 rounded-xl border border-[#DDD5BF] focus:outline-none focus:border-brand"
+                required
               />
             </div>
             <div>
@@ -330,8 +363,9 @@ export const ProfileView: React.FC = () => {
                 type={showPass ? 'text' : 'password'}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Minimal 3 karakter"
+                placeholder="Minimal 4 karakter"
                 className="w-full h-11 px-3.5 rounded-xl border border-[#DDD5BF] focus:outline-none focus:border-brand"
+                required
               />
             </div>
             <div>
@@ -340,24 +374,25 @@ export const ProfileView: React.FC = () => {
                 type={showPass ? 'text' : 'password'}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Ketik ulang"
+                placeholder="Ketik ulang password baru"
                 className="w-full h-11 px-3.5 rounded-xl border border-[#DDD5BF] focus:outline-none focus:border-brand"
+                required
               />
             </div>
           </div>
 
-          <div className="flex justify-end pt-2">
+          <div className="flex justify-end pt-2 border-t border-[#F0EAD8]">
             <button
               type="submit"
-              className="px-6 py-2.5 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-semibold inline-flex items-center gap-2 shadow-xs cursor-pointer"
+              className="px-6 py-2.5 rounded-full bg-[#D4A72C] hover:bg-[#B5891B] text-[#14251B] text-xs font-bold inline-flex items-center gap-2 shadow-xs cursor-pointer"
             >
-              <Save className="w-4 h-4" />
-              Simpan Perubahan Profil
+              <KeyRound className="w-4 h-4" />
+              Ganti Password
             </button>
           </div>
         </div>
         <GoldWaveFooter className="w-full h-8 block" />
-      </div>
-    </form>
+      </form>
+    </div>
   );
 };

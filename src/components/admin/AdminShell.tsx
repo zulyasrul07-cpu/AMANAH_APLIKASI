@@ -8,12 +8,14 @@ import {
   Megaphone,
   Menu,
   Settings,
+  User,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AnnouncementsView } from '../shared/AnnouncementsView';
+import { ProfileView } from '../shared/ProfileView';
 import { MosqueSilhouette } from '../shared/IslamicDecor';
 import { BrandLogo, SyncDrawer, SyncStatusButton } from '../shared/UiPrimitives';
 import { AdminOverview } from './AdminOverview';
@@ -30,14 +32,15 @@ const NAV_ITEMS = [
   { id: 'laporan', label: 'Laporan & Ekspor', icon: FileBarChart2 },
   { id: 'pengumuman', label: 'Pengumuman', icon: Megaphone },
   { id: 'pengaturan', label: 'Pengaturan Lembaga', icon: Settings },
+  { id: 'profil', label: 'Profil Saya', icon: User },
 ] as const;
 
 const MOBILE_TABS = [
   { id: 'overview', label: 'Beranda', icon: Home },
   { id: 'data', label: 'Santri', icon: Users },
   { id: 'keuangan', label: 'Keuangan', icon: Wallet },
-  { id: 'pengumuman', label: 'Info', icon: Megaphone },
-  { id: 'pengaturan', label: 'Profil', icon: Settings },
+  { id: 'pengaturan', label: 'Atur', icon: Settings },
+  { id: 'profil', label: 'Profil', icon: User },
 ] as const;
 
 export const AdminShell: React.FC = () => {
@@ -184,6 +187,7 @@ export const AdminShell: React.FC = () => {
           {resolvedTab === 'laporan' && <AdminReports />}
           {resolvedTab === 'pengumuman' && <AnnouncementsView canManage />}
           {resolvedTab === 'pengaturan' && <AdminSettings />}
+          {resolvedTab === 'profil' && <ProfileView />}
         </main>
       </div>
 

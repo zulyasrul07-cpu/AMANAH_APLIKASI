@@ -1,20 +1,24 @@
 import React, { useState } from 'react';
 import {
+  Check,
+  Copy,
   Download,
   FileSpreadsheet,
+  KeyRound,
+  MessageCircle,
   Pencil,
   Plus,
   QrCode,
   Search,
   Trash2,
   Upload,
-  KeyRound,
   UserCheck,
   UserX,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Kelas, Santri, UserRole, Ustadz, UserAccount } from '../../lib/types';
 import {
+  buildResetPasswordWaUrl,
   downloadImportTemplate,
   exportToCSV,
   formatRupiah,
@@ -114,8 +118,12 @@ export const AdminMasterData: React.FC = () => {
     telepon: '',
     aktif: true,
   });
-  const [resetAkun, setResetAkun] = useState<UserAccount | null>(null);
-  const [resetPassValue, setResetPassValue] = useState('123');
+  const [resetResult, setResetResult] = useState<{
+    account: UserAccount;
+    newPassword: string;
+    targetPhone: string;
+  } | null>(null);
+  const [copiedResetPass, setCopiedResetPass] = useState(false);
   const [deletingAkun, setDeletingAkun] = useState<UserAccount | null>(null);
 
   if (!db) return null;
@@ -723,26 +731,36 @@ export const AdminMasterData: React.FC = () => {
     );
   };
 
-  const confirmResetPassword = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!resetAkun) return;
-    const pass = resetPassValue.trim() || '123';
+  const handleQuickResetPassword = (targetAccount: UserAccount | undefined, fallbackPhone?: string, label?: string) => {
+    if (!targetAccount) {
+      notify(
+        `Akun login untuk ${label || 'data ini'} belum ditemukan. Silakan buat di tab Akun Login.`,
+        'warning'
+      );
+      return;
+    }
+    const newPassword = '123456';
+    const resolvedPhone = String(targetAccount.telepon || fallbackPhone || '').trim();
     updateDb(
       (prev) => ({
         ...prev,
         users: prev.users.map((item) =>
-          item.id === resetAkun.id ? { ...item, password: pass } : item
+          item.id === targetAccount.id ? { ...item, password: newPassword } : item
         ),
       }),
       {
         action: 'update',
         entity: 'Reset Password',
-        summary: `Reset password akun ${resetAkun.username}`,
+        summary: `Reset password akun ${targetAccount.username} ke ${newPassword}`,
       }
     );
-    notify(`Password akun ${resetAkun.username} direset menjadi "${pass}".`, 'success');
-    setResetAkun(null);
-    setResetPassValue('123');
+    setCopiedResetPass(false);
+    setResetResult({
+      account: { ...targetAccount, password: newPassword },
+      newPassword,
+      targetPhone: resolvedPhone,
+    });
+    notify(`Password akun ${targetAccount.username} berhasil direset menjadi 123456.`, 'success');
   };
 
   const confirmDeleteAkun = () => {
@@ -1024,30 +1042,45 @@ export const AdminMasterData: React.FC = () => {
                         <td className="py-3 px-4 text-right font-mono font-medium">{formatRupiah(st.nominalSpp)}</td>
                         <td className="py-3 px-4 capitalize font-medium text-[#15803D]">{st.status}</td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => openPrint({ type: 'kartu_santri', santriIds: [st.id] })}
-                            title="Cetak Kartu QR"
-                            className="p-1.5 rounded-lg text-[#687B70] hover:text-brand hover:bg-brand-soft"
-                          >
-                            <QrCode className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openEditSantri(st)}
-                            title="Edit"
-                            className="p-1.5 rounded-lg text-[#687B70] hover:text-[#14251B] hover:bg-[#F3EFE2]"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteSantri(st)}
-                            title="Hapus"
-                            className="p-1.5 rounded-lg text-[#687B70] hover:text-[#DC2626] hover:bg-[#FEF2F2]"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const waliAcc = (db.users || []).find(
+                                  (acc) => acc.role === 'wali' && acc.refId === st.waliId
+                                );
+                                handleQuickResetPassword(waliAcc, wali?.telepon, `Wali ${st.nama}`);
+                              }}
+                              title="Reset Password Wali ke 123456"
+                              className="p-1.5 rounded-lg text-[#B45309] hover:bg-[#FDF4DC] cursor-pointer"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openPrint({ type: 'kartu_santri', santriIds: [st.id] })}
+                              title="Cetak Kartu QR"
+                              className="p-1.5 rounded-lg text-[#687B70] hover:text-brand hover:bg-brand-soft cursor-pointer"
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditSantri(st)}
+                              title="Edit"
+                              className="p-1.5 rounded-lg text-[#687B70] hover:text-[#14251B] hover:bg-[#F3EFE2] cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteSantri(st)}
+                              title="Hapus"
+                              className="p-1.5 rounded-lg text-[#687B70] hover:text-[#DC2626] hover:bg-[#FEF2F2] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1086,14 +1119,31 @@ export const AdminMasterData: React.FC = () => {
                     <td className="py-3 px-4 font-mono text-[#485C50]">{u.telepon}</td>
                     <td className="py-3 px-4 text-right font-mono">{formatRupiah(u.gajiPokok)}</td>
                     <td className="py-3 px-4 text-right font-mono">{formatRupiah(u.tunjangan)}</td>
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openEditUstadz(u)}
-                        className="p-1.5 rounded-lg text-[#6C7D76] hover:text-[#14201C] hover:bg-[#F1F5F3]"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const ustAcc = (db.users || []).find(
+                              (acc) => acc.role === 'ustadz' && acc.refId === u.id
+                            );
+                            handleQuickResetPassword(ustAcc, u.telepon, u.nama);
+                          }}
+                          title="Reset Password ke 123456"
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#B45309] bg-[#FDF4DC]/70 hover:bg-[#FDF4DC] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <KeyRound className="w-3 h-3" />
+                          Reset Password
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditUstadz(u)}
+                          title="Edit Ustadz"
+                          className="p-1.5 rounded-lg text-[#6C7D76] hover:text-[#14201C] hover:bg-[#F1F5F3] cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1230,14 +1280,12 @@ export const AdminMasterData: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              onClick={() => {
-                                setResetAkun(u);
-                                setResetPassValue('123');
-                              }}
-                              title="Reset Password"
-                              className="p-1.5 rounded-lg text-[#B45309] hover:bg-[#FDF4DC] cursor-pointer"
+                              onClick={() => handleQuickResetPassword(u, u.telepon, u.nama)}
+                              title="Reset Password ke 123456"
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#B45309] bg-[#FDF4DC]/70 hover:bg-[#FDF4DC] inline-flex items-center gap-1 cursor-pointer"
                             >
-                              <KeyRound className="w-3.5 h-3.5" />
+                              <KeyRound className="w-3 h-3" />
+                              Reset Password
                             </button>
                             <button
                               type="button"
@@ -1836,43 +1884,98 @@ export const AdminMasterData: React.FC = () => {
         </form>
       </Modal>
 
-      {/* Modal Reset Password Akun */}
+      {/* Modal Hasil Reset Password & Kirim WA */}
       <Modal
-        open={Boolean(resetAkun)}
-        onClose={() => setResetAkun(null)}
-        title="Reset Password Akun"
-        subtitle={resetAkun ? `Akun: ${resetAkun.nama} (@${resetAkun.username})` : ''}
+        open={Boolean(resetResult)}
+        onClose={() => setResetResult(null)}
+        title="Password Berhasil Direset"
+        subtitle={
+          resetResult
+            ? `Akun: ${resetResult.account.nama} (@${resetResult.account.username})`
+            : ''
+        }
+        maxWidth="max-w-md"
       >
-        <form onSubmit={confirmResetPassword} className="space-y-4 text-xs">
-          <p className="text-[#485C50] leading-relaxed">
-            Masukkan password baru untuk pengguna ini. Biarkan default{' '}
-            <strong className="font-mono text-brand">123</strong> jika ingin reset cepat.
-          </p>
-          <div>
-            <label className="block text-[#485C50] font-medium mb-1">Password Baru</label>
-            <input
-              value={resetPassValue}
-              onChange={(e) => setResetPassValue(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-[#DDD5BF] font-mono"
-              required
-            />
+        {resetResult && (
+          <div className="space-y-4 text-xs">
+            <div className="p-4 rounded-2xl bg-[#E7F4EC] border border-[#CBE6D4] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#485C50]">Username</span>
+                <span className="font-mono font-bold text-[#14251B]">
+                  {resetResult.account.username}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#485C50]">Password Baru</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-bold text-base text-brand">
+                    {resetResult.newPassword}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(resetResult.newPassword);
+                      setCopiedResetPass(true);
+                      window.setTimeout(() => setCopiedResetPass(false), 1800);
+                    }}
+                    className="p-1.5 rounded-lg bg-white border border-[#CBE6D4] text-[#0A5828] cursor-pointer"
+                    title="Salin password baru"
+                  >
+                    {copiedResetPass ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[#485C50] font-medium mb-1">
+                No. WhatsApp Tujuan (Opsional)
+              </label>
+              <input
+                value={resetResult.targetPhone}
+                onChange={(e) =>
+                  setResetResult({ ...resetResult, targetPhone: e.target.value })
+                }
+                placeholder="0812..."
+                className="w-full h-10 px-3 rounded-xl border border-[#DDD5BF] font-mono focus:outline-none focus:border-brand"
+              />
+            </div>
+
+            <p className="text-[11px] text-[#687B70] leading-relaxed">
+              Password sudah aktif di sistem. Klik tombol di bawah untuk mengirim username dan
+              password baru ke pengguna melalui WhatsApp.
+            </p>
+
+            <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2 border-t border-[#F0EAD8]">
+              <button
+                type="button"
+                onClick={() => setResetResult(null)}
+                className="px-4 py-2.5 rounded-full border border-[#DDD5BF] text-[#485C50] font-medium cursor-pointer"
+              >
+                Selesai
+              </button>
+              <a
+                href={buildResetPasswordWaUrl({
+                  targetPhone: resetResult.targetPhone,
+                  nama: resetResult.account.nama,
+                  username: resetResult.account.username,
+                  newPassword: resetResult.newPassword,
+                  namaTpq: db.settings.namaTpq,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-5 py-2.5 rounded-full bg-[#15803D] hover:bg-[#166534] text-white font-semibold inline-flex items-center justify-center gap-2 shadow-xs"
+              >
+                <MessageCircle className="w-4 h-4" />
+                Kirim Password Baru via WA
+              </a>
+            </div>
           </div>
-          <div className="flex justify-end gap-2 pt-2 border-t border-[#F0EAD8]">
-            <button
-              type="button"
-              onClick={() => setResetAkun(null)}
-              className="px-4 py-2 rounded-full border border-[#DDD5BF] text-[#485C50] font-medium"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2 rounded-full bg-[#D4A72C] hover:bg-[#B5891B] text-[#14251B] font-bold"
-            >
-              Reset Sekarang
-            </button>
-          </div>
-        </form>
+        )}
       </Modal>
 
       {/* Modal Konfirmasi Hapus Akun */}

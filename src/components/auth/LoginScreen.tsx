@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
-import { ArrowRight, Eye, EyeOff, Lock, User } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Lock, MessageCircle, User } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { buildForgotPasswordWaUrl } from '../../lib/utils';
 import {
   GoldCornerOrnament,
   GoldWaveFooter,
   HangingLanterns,
   MosqueSilhouette,
 } from '../shared/IslamicDecor';
-import { BrandLogo } from '../shared/UiPrimitives';
+import { BrandLogo, Modal } from '../shared/UiPrimitives';
 
 export const LoginScreen: React.FC = () => {
   const { db, login, isOnline, serverReachable } = useApp();
@@ -15,6 +16,8 @@ export const LoginScreen: React.FC = () => {
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState('');
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotInput, setForgotInput] = useState('');
 
   const s = db?.settings ?? {
     namaTpq: 'AMANAH TPQ',
@@ -22,8 +25,16 @@ export const LoginScreen: React.FC = () => {
     tagline: "Bersama Membangun Generasi Qur'ani",
     alamat: 'Indonesia',
     kota: '',
+    telepon: '',
     logoDataUrl: '',
   };
+
+  const forgotIdentifier = forgotInput.trim();
+  const forgotWaUrl = buildForgotPasswordWaUrl({
+    adminPhone: s.telepon,
+    identifier: forgotIdentifier || '-',
+    namaTpq: s.namaTpq,
+  });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -167,8 +178,21 @@ export const LoginScreen: React.FC = () => {
                 </button>
               </form>
 
-              <p className="text-[11px] text-[#687B70] text-center mt-5 leading-relaxed">
-                Gunakan username dan password resmi yang terdaftar pada lembaga. Hubungi Admin TPQ jika mengalami kendala masuk.
+              <div className="text-center mt-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotInput(username.trim());
+                    setForgotOpen(true);
+                  }}
+                  className="text-xs font-semibold text-brand hover:underline cursor-pointer"
+                >
+                  Lupa Password?
+                </button>
+              </div>
+
+              <p className="text-[11px] text-[#687B70] text-center mt-3 leading-relaxed">
+                Gunakan username dan password resmi yang terdaftar pada lembaga.
               </p>
             </div>
           </div>
@@ -183,6 +207,67 @@ export const LoginScreen: React.FC = () => {
           <GoldWaveFooter className="absolute inset-x-0 bottom-0 w-full h-14" />
         </div>
       </div>
+
+      <Modal
+        open={forgotOpen}
+        onClose={() => setForgotOpen(false)}
+        title="Lupa Password?"
+        subtitle={`Kirim permintaan reset password ke Admin ${s.namaTpq}`}
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-[#485C50] leading-relaxed">
+            Masukkan <strong>Username</strong> atau <strong>No. HP</strong> yang terdaftar pada akun
+            Anda. Pesan permintaan reset password akan otomatis disiapkan untuk dikirim ke WhatsApp
+            Admin lembaga{s.telepon ? ` (${s.telepon})` : ''}.
+          </p>
+
+          <div>
+            <label htmlFor="forgot-identifier" className="block font-medium text-[#485C50] mb-1">
+              Username / No. HP
+            </label>
+            <input
+              id="forgot-identifier"
+              type="text"
+              value={forgotInput}
+              onChange={(e) => setForgotInput(e.target.value)}
+              placeholder="Contoh: wali.ahmad atau 081234567890"
+              className="w-full h-11 px-3.5 rounded-xl bg-[#F8F5EB] border border-[#DDD5BF] text-sm text-[#14251B] focus:outline-none focus:border-brand focus:bg-white"
+            />
+          </div>
+
+          <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2 border-t border-[#F0EAD8]">
+            <button
+              type="button"
+              onClick={() => setForgotOpen(false)}
+              className="px-4 py-2.5 rounded-full border border-[#DDD5BF] text-[#485C50] font-medium cursor-pointer"
+            >
+              Tutup
+            </button>
+            {forgotIdentifier ? (
+              <a
+                href={forgotWaUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setForgotOpen(false)}
+                className="px-5 py-2.5 rounded-full bg-[#15803D] hover:bg-[#166534] text-white font-semibold inline-flex items-center justify-center gap-2 shadow-xs"
+              >
+                <MessageCircle className="w-4 h-4" />
+                Hubungi Admin via WhatsApp
+              </a>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="px-5 py-2.5 rounded-full bg-[#15803D]/50 text-white font-semibold inline-flex items-center justify-center gap-2 cursor-not-allowed"
+              >
+                <MessageCircle className="w-4 h-4" />
+                Hubungi Admin via WhatsApp
+              </button>
+            )}
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

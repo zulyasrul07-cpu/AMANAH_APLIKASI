@@ -149,6 +149,59 @@ export function buildWaReminderUrl(params: {
   return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
 }
 
+export function normalizeWaNumber(rawPhone: string | undefined): string {
+  let clean = String(rawPhone ?? '').replace(/\D/g, '');
+  if (clean.startsWith('0')) {
+    clean = `62${clean.slice(1)}`;
+  } else if (clean.length > 0 && !clean.startsWith('62')) {
+    clean = `62${clean}`;
+  }
+  return clean;
+}
+
+export function buildForgotPasswordWaUrl(params: {
+  adminPhone?: string;
+  identifier: string;
+  namaTpq: string;
+}): string {
+  const cleanPhone = normalizeWaNumber(params.adminPhone);
+  const message = [
+    `Assalamu'alaikum Admin *${params.namaTpq}*,`,
+    ``,
+    `Saya ingin mengajukan permintaan *reset password* untuk akun portal TPQ saya:`,
+    `*Username / No. HP:* ${params.identifier.trim()}`,
+    ``,
+    `Mohon bantuannya untuk mengatur ulang password akun tersebut. Terima kasih.`,
+  ].join('\n');
+
+  return cleanPhone
+    ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`
+    : `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
+export function buildResetPasswordWaUrl(params: {
+  targetPhone?: string;
+  nama: string;
+  username: string;
+  newPassword: string;
+  namaTpq: string;
+}): string {
+  const cleanPhone = normalizeWaNumber(params.targetPhone);
+  const message = [
+    `Assalamu'alaikum Bapak/Ibu *${params.nama}*,`,
+    ``,
+    `Password akun portal *${params.namaTpq}* Anda telah direset oleh Admin:`,
+    `*Username:* ${params.username}`,
+    `*Password Baru:* ${params.newPassword}`,
+    ``,
+    `Silakan masuk kembali menggunakan kredensial di atas, lalu segera ganti password Anda melalui menu *Profil Saya*. Terima kasih.`,
+  ].join('\n');
+
+  return cleanPhone
+    ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`
+    : `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
 /**
  * Menghasilkan auto-fill Juz, Surat/Jilid, dan Ayat/Halaman lanjutan
  * berdasarkan catatan setoran terakhir santri pada kategori terkait.
