@@ -30,6 +30,7 @@ import {
   todayISO,
   uid,
 } from '../../lib/utils';
+import { AiNarrativeButton } from '../shared/AiNarrativeButton';
 import { MosqueSilhouette } from '../shared/IslamicDecor';
 import { EmptyState, Modal } from '../shared/UiPrimitives';
 
@@ -1397,7 +1398,25 @@ export const AdminFinance: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-[#4B5B55] font-medium mb-1">Keterangan / Uraian</label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block text-[#4B5B55] font-medium">Keterangan / Uraian</label>
+              <AiNarrativeButton
+                kind="kas_keterangan"
+                context={{
+                  namaTpq: db.settings.namaTpq,
+                  jenis: kasForm.jenis === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran',
+                  kategori: kasForm.kategori,
+                  nominal: formatRupiah(kasForm.nominal),
+                  tanggal: formatTanggalIndo(kasForm.tanggal),
+                  donatur: kasForm.donatur || undefined,
+                }}
+                hint={kasForm.keterangan}
+                label="Uraian AI"
+                onGenerated={(text) => setKasForm({ ...kasForm, keterangan: text })}
+                onSuccess={() => notify('Uraian transaksi kas disusun dengan AI.')}
+                onError={(msg) => notify(msg, 'error')}
+              />
+            </div>
             <input
               value={kasForm.keterangan}
               onChange={(e) => setKasForm({ ...kasForm, keterangan: e.target.value })}

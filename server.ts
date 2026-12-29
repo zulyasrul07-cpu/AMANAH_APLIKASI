@@ -1,3 +1,4 @@
+import { GoogleGenAI } from '@google/genai';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
 import express from 'express';
@@ -41,6 +42,107 @@ const RECOVERY_MAX_FAILED_ATTEMPTS = 5;
 const PHOTO_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const MAX_SELFIE_DATA_URL_LENGTH = 260_000;
 const failedRecoveryAttempts = new Map<string, { count: number; resetAt: number }>();
+
+const AI_RATE_WINDOW_MS = 60 * 1000;
+const AI_MAX_REQUESTS_PER_WINDOW = 30;
+const aiRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+let sharedGeminiClient: GoogleGenAI | null = null;
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
+  if (!sharedGeminiClient) {
+    sharedGeminiClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+  }
+  return sharedGeminiClient;
+}
+
+function checkAiRateLimit(ip: string): { allowed: boolean; retryAfterSec?: number } {
+  const now = Date.now();
+  const entry = aiRateBuckets.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    aiRateBuckets.set(ip, { count: 1, resetAt: now + AI_RATE_WINDOW_MS });
+    return { allowed: true };
+  }
+  if (entry.count >= AI_MAX_REQUESTS_PER_WINDOW) {
+    return { allowed: false, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+  entry.count += 1;
+  return { allowed: true };
+}
+
+const AI_NARRATIVE_PROMPTS: Record<string, { system: string; task: string }> = {
+  pengumuman: {
+    system:
+      'Anda adalah staf tata usaha Taman Pendidikan Al-Qur\'an (TPQ) yang menulis pengumuman resmi berbahasa Indonesia yang santun, hangat, ringkas, dan Islami. Balas HANYA dengan isi pengumuman siap pakai tanpa judul ulang, tanpa tanda markdown (* atau #), dan tanpa kalimat pembuka dari asisten.',
+    task:
+      'Susun isi pengumuman resmi 1–2 paragraf singkat (sekitar 45–95 kata) yang jelas dan sopan untuk Ustadz/Ustadzah serta Wali Santri. Awali dengan salam singkat bila sesuai konteks dan akhiri dengan ucapan terima kasih/doa.',
+  },
+  raport_catatan: {
+    system:
+      'Anda adalah Ustadz/Ustadzah pembimbing TPQ yang menulis catatan perkembangan raport santri secara hangat, objektif, memotivasi, dan Islami dalam bahasa Indonesia baku yang bersahabat. Balas HANYA dengan teks catatan siap cetak tanpa tanda markdown dan tanpa kalimat pembuka.',
+    task:
+      'Susun catatan evaluasi dan motivasi raport santri (2–3 kalimat padat, 35–70 kata) berdasarkan capaian nilai, kehadiran, sikap, dan status kelulusan santri. Beri apresiasi atas kekuatan santri serta saran belajar murajaah yang membangun bersama orang tua di rumah.',
+  },
+  setoran_catatan: {
+    system:
+      'Anda adalah pengajar tahfidz/tilawah TPQ yang menulis catatan singkat evaluasi setoran santri dalam bahasa Indonesia yang ramah dan spesifik. Balas HANYA dengan 1 kalimat catatan evaluasi (12–28 kata) tanpa tanda markdown atau kutip.',
+    task:
+      'Susun catatan pembimbing singkat untuk setoran ini berdasarkan nilai kelancaran, tajwid, makhraj, predikat, dan materi bacaan/hafalan.',
+  },
+  absensi_materi: {
+    system:
+      'Anda adalah Ustadz/Ustadzah TPQ yang mencatat ringkasan materi pertemuan mengajar secara profesional dan ringkas dalam bahasa Indonesia. Balas HANYA dengan 1 kalimat deskripsi materi (8–22 kata) tanpa tanda markdown atau kutip.',
+    task:
+      'Susun deskripsi singkat materi/catatan pertemuan mengajar yang rapi untuk arsip absensi guru berdasarkan data kelas, sesi, jenis pertemuan (reguler/badal), dan kata kunci bila ada.',
+  },
+  mapel_keterangan: {
+    system:
+      'Anda adalah penyusun kurikulum TPQ yang menulis deskripsi singkat mata pelajaran dalam bahasa Indonesia resmi dan jelas. Balas HANYA dengan 1–2 kalimat deskripsi (18–38 kata) tanpa tanda markdown.',
+    task:
+      'Susun deskripsi tujuan dan ruang lingkup kompetensi untuk mata pelajaran TPQ ini berdasarkan nama dan kategorinya.',
+  },
+  kalender_keterangan: {
+    system:
+      'Anda adalah koordinator akademik TPQ yang menulis keterangan singkat agenda kalender pendidikan berbahasa Indonesia yang informatif dan rapi. Balas HANYA dengan 1–2 kalimat (15–35 kata) tanpa tanda markdown.',
+    task:
+      'Susun deskripsi keterangan kegiatan/agenda kalender pendidikan ini berdasarkan judul, jenis agenda, dan rentang tanggalnya.',
+  },
+  komponen_keterangan: {
+    system:
+      'Anda adalah koordinator evaluasi akademik TPQ yang menulis deskripsi rubrik komponen penilaian dalam bahasa Indonesia yang jelas. Balas HANYA dengan 1–2 kalimat (15–35 kata) tanpa tanda markdown.',
+    task:
+      'Susun keterangan kriteria dan fokus penilaian untuk komponen nilai ini berdasarkan nama, kategori, bobot, dan mata pelajaran terkait.',
+  },
+  payroll_catatan: {
+    system:
+      'Anda adalah bendahara administrasi TPQ yang menulis catatan ringkas dan sopan pada slip gaji Ustadz/Ustadzah dalam bahasa Indonesia. Balas HANYA dengan 1 kalimat singkat (10–26 kata) tanpa tanda markdown.',
+    task:
+      'Susun catatan slip gaji profesional yang merangkum komponen honor mengajar/badal, tunjangan, bonus, atau potongan (jika ada) disertai ucapan terima kasih singkat.',
+  },
+  kas_keterangan: {
+    system:
+      'Anda adalah bendahara TPQ yang menulis uraian transaksi Buku Kas Umum secara rapi, akuntabel, dan ringkas dalam bahasa Indonesia. Balas HANYA dengan 1 frasa atau kalimat pendek (5–16 kata) tanpa tanda markdown atau titik berlebihan.',
+    task:
+      'Susun uraian/keterangan transaksi kas yang jelas untuk pembukuan berdasarkan jenis, kategori, donatur (jika ada), nominal, dan kata kunci awal.',
+  },
+  settings_tagline: {
+    system:
+      'Anda adalah penulis profil lembaga pendidikan Islam yang menyusun slogan/subjudul kop surat TPQ yang singkat, bermakna, dan elegan dalam bahasa Indonesia. Balas HANYA dengan 1 baris slogan (5–11 kata) tanpa tanda kutip atau markdown.',
+    task:
+      'Susun slogan atau subjudul resmi untuk kop surat lembaga TPQ ini.',
+  },
+  laporan_ringkasan: {
+    system:
+      'Anda adalah pimpinan/sekretaris TPQ yang menulis ringkasan eksekutif laporan bulanan untuk dikirim kepada donatur atau wali santri secara transparan, hangat, santun, dan Islami dalam bahasa Indonesia. Balas HANYA dengan teks ringkasan siap kirim (2–3 paragraf singkat, 70–130 kata) tanpa tanda markdown (# atau **).',
+    task:
+      'Susun ringkasan laporan lembaga berdasarkan data absensi, hafalan, serta pemasukan/pengeluaran keuangan yang diberikan agar mudah dibaca dan membangun kepercayaan wali santri serta donatur.',
+  },
+};
 
 function purgeExpiredTeacherPhotos(db: Record<string, unknown>, nowMs = Date.now()): number {
   if (!Array.isArray(db.absensiUstadz)) return 0;
@@ -587,6 +689,114 @@ async function startServer() {
     } catch (err) {
       console.error('[POST /api/admin-recovery] error:', err);
       res.status(500).json({ status: 'error', message: 'Gagal memproses pemulihan akun admin.' });
+    }
+  });
+
+  // POST /api/ai-narrative — Server-side Gemini Interactions API endpoint for Admin & Ustadz descriptions
+  app.post('/api/ai-narrative', async (req, res) => {
+    try {
+      const clientIp = getClientIp(req);
+      const rate = checkAiRateLimit(clientIp);
+      if (!rate.allowed) {
+        res.status(429).json({
+          status: 'error',
+          message: `Batas permintaan AI tercapai. Coba lagi dalam ${rate.retryAfterSec || 30} detik.`,
+        });
+        return;
+      }
+
+      const body = req.body as { kind?: unknown; context?: unknown; hint?: unknown } | undefined;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        res.status(400).json({ status: 'error', message: 'Format permintaan tidak valid.' });
+        return;
+      }
+
+      const kind = typeof body.kind === 'string' ? body.kind.trim() : '';
+      const spec = AI_NARRATIVE_PROMPTS[kind];
+      if (!spec) {
+        res.status(400).json({ status: 'error', message: 'Jenis narasi AI tidak dikenali.' });
+        return;
+      }
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          status: 'error',
+          message:
+            'Kunci layanan AI (GEMINI_API_KEY) belum tersedia. Silakan atur pada panel Settings > Secrets.',
+        });
+        return;
+      }
+
+      const contextLines: string[] = [];
+      if (body.context && typeof body.context === 'object' && !Array.isArray(body.context)) {
+        for (const [k, v] of Object.entries(body.context as Record<string, unknown>)) {
+          if (DANGEROUS_KEYS.has(k) || v === null || v === undefined) continue;
+          const cleanVal = String(v).replace(/\s+/g, ' ').trim().slice(0, 400);
+          if (!cleanVal) continue;
+          contextLines.push(`- ${k}: ${cleanVal}`);
+          if (contextLines.length >= 20) break;
+        }
+      }
+
+      const hint =
+        typeof body.hint === 'string' ? body.hint.replace(/\s+/g, ' ').trim().slice(0, 350) : '';
+
+      const promptParts = [spec.task];
+      if (contextLines.length > 0) {
+        promptParts.push('', 'Data konteks:', ...contextLines);
+      }
+      if (hint) {
+        promptParts.push('', `Arahan / draf singkat pengguna: ${hint}`);
+      }
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        system_instruction: spec.system,
+        input: promptParts.join('\n'),
+        generation_config: {
+          thinking_level: 'low',
+        },
+        store: false,
+      });
+
+      const rawText = (interaction.output_text ?? '')
+        .replace(/^["'`]+|["'`]+$/g, '')
+        .trim();
+
+      if (!rawText) {
+        res.status(502).json({
+          status: 'error',
+          message: 'Model AI belum mengembalikan teks deskripsi. Silakan coba kembali.',
+        });
+        return;
+      }
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ status: 'ok', text: rawText });
+    } catch (err: unknown) {
+      const e = err as { status?: number; code?: string | number; message?: string };
+      console.error('[POST /api/ai-narrative] error:', e?.message || err);
+      const msg = String(e?.message || '');
+      const status = Number(e?.status || e?.code) || 500;
+      if (status === 401 || status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(msg)) {
+        res.status(403).json({
+          status: 'error',
+          message: 'API key Gemini tidak valid atau belum memiliki akses. Periksa panel Settings > Secrets.',
+        });
+        return;
+      }
+      if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+        res.status(429).json({
+          status: 'error',
+          message: 'Kuota API Gemini sedang penuh. Coba beberapa saat lagi atau periksa paket di Settings > Secrets.',
+        });
+        return;
+      }
+      res.status(500).json({
+        status: 'error',
+        message: 'Terjadi kendala saat membuat narasi otomatis. Silakan coba lagi.',
+      });
     }
   });
 

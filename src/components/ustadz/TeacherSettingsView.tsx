@@ -10,6 +10,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import type { KalenderPendidikan, KomponenNilai, Mapel } from '../../lib/types';
 import { formatTanggalIndo, todayISO, uid } from '../../lib/utils';
+import { AiNarrativeButton } from '../shared/AiNarrativeButton';
 import { GoldWaveFooter, MosqueSilhouette } from '../shared/IslamicDecor';
 import { EmptyState, Modal } from '../shared/UiPrimitives';
 
@@ -615,11 +616,30 @@ export const TeacherSettingsView: React.FC = () => {
             </label>
           </div>
           <div>
-            <label className="block font-medium text-[#485C50] mb-1">Keterangan (Opsional)</label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block font-medium text-[#485C50]">Keterangan (Opsional)</label>
+              <AiNarrativeButton
+                kind="mapel_keterangan"
+                context={{
+                  namaTpq: db.settings.namaTpq,
+                  namaMapel: mf.nama,
+                  kategori: mf.kategori,
+                  kode: mf.kode,
+                  status: mf.aktif ? 'Aktif' : 'Nonaktif',
+                }}
+                hint={mf.keterangan}
+                label="Deskripsi AI"
+                disabled={!mf.nama.trim()}
+                onGenerated={(text) => setMf({ ...mf, keterangan: text })}
+                onSuccess={() => notify('Deskripsi mata pelajaran disusun dengan AI.')}
+                onError={(msg) => notify(msg, 'error')}
+              />
+            </div>
             <textarea
               rows={2}
               value={mf.keterangan || ''}
               onChange={(e) => setMf({ ...mf, keterangan: e.target.value })}
+              placeholder="Tulis keterangan atau klik Deskripsi AI..."
               className="w-full p-3 rounded-xl border border-[#DDD5BF]"
             />
           </div>
@@ -694,11 +714,30 @@ export const TeacherSettingsView: React.FC = () => {
             </select>
           </div>
           <div>
-            <label className="block font-medium text-[#485C50] mb-1">Keterangan (Opsional)</label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block font-medium text-[#485C50]">Keterangan (Opsional)</label>
+              <AiNarrativeButton
+                kind="kalender_keterangan"
+                context={{
+                  namaTpq: db.settings.namaTpq,
+                  judulAgenda: kf.judul,
+                  jenis: kf.jenis,
+                  tanggalMulai: formatTanggalIndo(kf.tanggal),
+                  tanggalSelesai: kf.tanggalSelesai ? formatTanggalIndo(kf.tanggalSelesai) : undefined,
+                }}
+                hint={kf.keterangan}
+                label="Deskripsi AI"
+                disabled={!kf.judul.trim()}
+                onGenerated={(text) => setKf({ ...kf, keterangan: text })}
+                onSuccess={() => notify('Deskripsi agenda kalender disusun dengan AI.')}
+                onError={(msg) => notify(msg, 'error')}
+              />
+            </div>
             <textarea
               rows={2}
               value={kf.keterangan || ''}
               onChange={(e) => setKf({ ...kf, keterangan: e.target.value })}
+              placeholder="Tulis keterangan agenda atau klik Deskripsi AI..."
               className="w-full p-3 rounded-xl border border-[#DDD5BF]"
             />
           </div>
@@ -795,11 +834,33 @@ export const TeacherSettingsView: React.FC = () => {
             </div>
           </div>
           <div>
-            <label className="block font-medium text-[#485C50] mb-1">Keterangan (Opsional)</label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block font-medium text-[#485C50]">Keterangan (Opsional)</label>
+              <AiNarrativeButton
+                kind="komponen_keterangan"
+                context={{
+                  namaTpq: db.settings.namaTpq,
+                  namaKomponen: nf.nama,
+                  kategori: nf.kategori,
+                  bobotPersen: nf.bobot,
+                  nilaiMaksimal: nf.nilaiMaksimal,
+                  mapel: nf.mapelId
+                    ? mapelList.find((m) => m.id === nf.mapelId)?.nama
+                    : 'Umum / Semua Mapel',
+                }}
+                hint={nf.keterangan}
+                label="Deskripsi AI"
+                disabled={!nf.nama.trim()}
+                onGenerated={(text) => setNf({ ...nf, keterangan: text })}
+                onSuccess={() => notify('Deskripsi komponen nilai disusun dengan AI.')}
+                onError={(msg) => notify(msg, 'error')}
+              />
+            </div>
             <textarea
               rows={2}
               value={nf.keterangan || ''}
               onChange={(e) => setNf({ ...nf, keterangan: e.target.value })}
+              placeholder="Tulis keterangan rubrik penilaian atau klik Deskripsi AI..."
               className="w-full p-3 rounded-xl border border-[#DDD5BF]"
             />
           </div>

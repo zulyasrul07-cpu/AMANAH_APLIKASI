@@ -43,6 +43,7 @@ import {
   todayISO,
   uid,
 } from '../../lib/utils';
+import { AiNarrativeButton } from '../shared/AiNarrativeButton';
 import { AnnouncementsView } from '../shared/AnnouncementsView';
 import { ProfileView } from '../shared/ProfileView';
 import {
@@ -1011,7 +1012,28 @@ export const UstadzShell: React.FC = () => {
               </div>
 
               <div className="text-xs">
-                <label className="block text-[#485C50] font-medium mb-1">Materi / Catatan Pertemuan</label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-[#485C50] font-medium">Materi / Catatan Pertemuan</label>
+                  <AiNarrativeButton
+                    kind="absensi_materi"
+                    context={{
+                      namaTpq: db.settings.namaTpq,
+                      kelas: db.kelas.find((k) => k.id === teachKelas)?.nama || '-',
+                      tingkat: db.kelas.find((k) => k.id === teachKelas)?.tingkat || '-',
+                      tanggal: formatTanggalIndo(teachDate),
+                      jumlahSesi: teachSesi,
+                      jenisPertemuan: isBadal ? 'Badal (Pengganti)' : 'Reguler',
+                      menggantikan: isBadal
+                        ? db.ustadz.find((u) => u.id === digantikanId)?.nama
+                        : undefined,
+                    }}
+                    hint={materi}
+                    label="Susun AI"
+                    onGenerated={(text) => setMateri(text)}
+                    onSuccess={() => notify('Deskripsi materi pertemuan disusun dengan AI.')}
+                    onError={(msg) => notify(msg, 'error')}
+                  />
+                </div>
                 <input
                   value={materi}
                   onChange={(e) => setMateri(e.target.value)}
@@ -1300,7 +1322,29 @@ export const UstadzShell: React.FC = () => {
               </div>
 
               <div className="text-xs">
-                <label className="block text-[#485C50] font-medium mb-1">Catatan Pembimbing</label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-[#485C50] font-medium">Catatan Pembimbing</label>
+                  <AiNarrativeButton
+                    kind="setoran_catatan"
+                    context={{
+                      santri: db.santri.find((s) => s.id === setSantriId)?.nama || 'Santri',
+                      kategori: setKategori,
+                      juz: setKategori === "Iqra'" ? "Iqra'" : setJuz,
+                      suratAtauJilid: setSurat,
+                      ayatAtauHalaman: setAyat,
+                      nilaiKelancaran: kelancaran,
+                      nilaiTajwid: tajwid,
+                      nilaiMakhraj: makhraj,
+                      rataRata: avgScore,
+                      predikat: autoPredikat,
+                    }}
+                    hint={setCatatan}
+                    label="Evaluasi AI"
+                    onGenerated={(text) => setSetCatatan(text)}
+                    onSuccess={() => notify('Catatan evaluasi setoran disusun dengan AI.')}
+                    onError={(msg) => notify(msg, 'error')}
+                  />
+                </div>
                 <input
                   value={setCatatan}
                   onChange={(e) => setSetCatatan(e.target.value)}
@@ -1544,13 +1588,43 @@ export const UstadzShell: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-[#485C50] font-medium mb-1">Catatan Raport Ustadz/ah</label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-[#485C50] font-medium">Catatan Raport Ustadz/ah</label>
+                  <AiNarrativeButton
+                    kind="raport_catatan"
+                    context={{
+                      namaTpq: db.settings.namaTpq,
+                      namaSantri: db.santri.find((s) => s.id === rapSantriId)?.nama || 'Santri',
+                      semester: db.settings.semesterAktif,
+                      rataSetoranHarian: rapAvgHarian || 'Belum ada',
+                      hadir: rapAbs.filter((a) => a.status === 'H').length,
+                      izin: rapAbs.filter((a) => a.status === 'I').length,
+                      sakit: rapAbs.filter((a) => a.status === 'S').length,
+                      alfa: rapAbs.filter((a) => a.status === 'A').length,
+                      ujianBulanan: rapBulanan,
+                      ujianSemester: rapSemester,
+                      nilaiSikap: rapSikap,
+                      predikatSikap: hitungPredikatSikap(rapSikap),
+                      statusKelulusan:
+                        rapStatus === 'lulus'
+                          ? 'Lulus Ujian'
+                          : rapStatus === 'mengulang'
+                          ? 'Perlu Bimbingan Lanjutan'
+                          : 'Dalam Proses Pembelajaran',
+                    }}
+                    hint={rapCatatan}
+                    label="Buat Deskripsi AI"
+                    onGenerated={(text) => setRapCatatan(text)}
+                    onSuccess={() => notify('Catatan raport santri berhasil disusun dengan AI.')}
+                    onError={(msg) => notify(msg, 'error')}
+                  />
+                </div>
                 <textarea
                   rows={3}
                   value={rapCatatan}
                   onChange={(e) => setRapCatatan(e.target.value)}
                   className="w-full p-3 rounded-xl border border-[#DDD5BF]"
-                  placeholder="Tulis apresiasi dan saran belajar di rumah..."
+                  placeholder="Tulis apresiasi atau klik Buat Deskripsi AI..."
                 />
               </div>
 

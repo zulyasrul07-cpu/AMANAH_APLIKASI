@@ -33,6 +33,7 @@ import {
   todayISO,
   uid,
 } from '../../lib/utils';
+import { AiNarrativeButton } from '../shared/AiNarrativeButton';
 import { GoldWaveFooter, MosqueSilhouette } from '../shared/IslamicDecor';
 import { Modal } from '../shared/UiPrimitives';
 /* ───────────────────────── PAYROLL USTADZ ───────────────────────── */
@@ -541,7 +542,32 @@ export const AdminPayroll: React.FC = () => {
                 </div>
               </div>
 
-              <div className="text-xs">
+              <div className="text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#4B5B55] font-medium">Catatan Slip Gaji</span>
+                  {rec.status !== 'dibayarkan' && (
+                    <AiNarrativeButton
+                      kind="payroll_catatan"
+                      context={{
+                        namaTpq: db.settings.namaTpq,
+                        namaUstadz: ust.nama,
+                        periode: rec.bulanLabel,
+                        sesiMengajar: rec.sesiMengajar,
+                        sesiBadal: rec.sesiBadal,
+                        gajiPokok: formatRupiah(rec.gajiPokok),
+                        tunjangan: formatRupiah(rec.tunjangan),
+                        bonus: rec.bonus > 0 ? formatRupiah(rec.bonus) : '0',
+                        potongan: rec.potongan > 0 ? formatRupiah(rec.potongan) : '0',
+                        totalDiterima: formatRupiah(rec.totalDiterima),
+                      }}
+                      hint={rec.catatan}
+                      label="Catatan AI"
+                      onGenerated={(text) => patchEdit(ust.id, rec, { catatan: text })}
+                      onSuccess={() => notify(`Catatan slip gaji ${ust.nama} disusun dengan AI.`)}
+                      onError={(msg) => notify(msg, 'error')}
+                    />
+                  )}
+                </div>
                 <input
                   type="text"
                   disabled={rec.status === 'dibayarkan'}
@@ -886,7 +912,36 @@ export const AdminPayroll: React.FC = () => {
               )}
 
               <div>
-                <label className="block text-[#4B5B55] font-medium mb-1">Catatan Slip Gaji</label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-[#4B5B55] font-medium">Catatan Slip Gaji</label>
+                  <AiNarrativeButton
+                    kind="payroll_catatan"
+                    context={{
+                      namaTpq: db.settings.namaTpq,
+                      namaUstadz:
+                        db.ustadz.find((u) => u.id === editingPayroll.ustadzId)?.nama || 'Ustadz',
+                      periode: editingPayroll.bulanLabel,
+                      sesiMengajar: editingPayroll.sesiMengajar,
+                      sesiBadal: editingPayroll.sesiBadal,
+                      gajiPokok: formatRupiah(Number(payrollForm.gajiPokok) || 0),
+                      tunjangan: formatRupiah(Number(payrollForm.tunjangan) || 0),
+                      bonus:
+                        (Number(payrollForm.bonus) || 0) > 0
+                          ? formatRupiah(Number(payrollForm.bonus) || 0)
+                          : '0',
+                      potongan:
+                        (Number(payrollForm.potongan) || 0) > 0
+                          ? formatRupiah(Number(payrollForm.potongan) || 0)
+                          : '0',
+                      totalDiterima: formatRupiah(previewTotal),
+                    }}
+                    hint={payrollForm.catatan}
+                    label="Catatan AI"
+                    onGenerated={(text) => setPayrollForm({ ...payrollForm, catatan: text })}
+                    onSuccess={() => notify('Catatan slip gaji disusun dengan AI.')}
+                    onError={(msg) => notify(msg, 'error')}
+                  />
+                </div>
                 <input
                   type="text"
                   value={payrollForm.catatan}
@@ -1049,6 +1104,7 @@ export const AdminReports: React.FC = () => {
   const [startDate, setStartDate] = useState(`${shiftPeriode(currentPeriode(), -1)}-01`);
   const [endDate, setEndDate] = useState(todayISO());
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [aiReportSummary, setAiReportSummary] = useState('');
 
   if (!db) return null;
 
@@ -1392,6 +1448,113 @@ export const AdminReports: React.FC = () => {
         </div>
       </div>
 
+      {/* Ringkasan Eksekutif Laporan (AI) */}
+      {(() => {
+        const filteredSantriIds = new Set(
+          db.santri
+            .filter((s) => (kelasId === 'all' ? true : s.kelasId === kelasId))
+            .map((s) => s.id)
+        );
+        const absPeriode = db.absensiSantri.filter(
+          (a) => a.tanggal.startsWith(periode) && filteredSantriIds.has(a.santriId)
+        );
+        const hadirCount = absPeriode.filter((a) => a.status === 'H').length;
+        const setPeriode = db.setoran.filter(
+          (s) => s.tanggal.startsWith(periode) && filteredSantriIds.has(s.santriId)
+        );
+        const avgSetoran =
+          setPeriode.length > 0
+            ? Math.round(setPeriode.reduce((acc, s) => acc + s.rataRata, 0) / setPeriode.length)
+            : 0;
+        const kasRange = db.kas.filter(
+          (k) =>
+            (k.status || 'terverifikasi') === 'terverifikasi' &&
+            k.tanggal >= startDate &&
+            k.tanggal <= endDate
+        );
+        const masukRange = kasRange
+          .filter((k) => k.jenis === 'pemasukan')
+          .reduce((acc, k) => acc + k.nominal, 0);
+        const keluarRange = kasRange
+          .filter((k) => k.jenis === 'pengeluaran')
+          .reduce((acc, k) => acc + k.nominal, 0);
+        const donaturCount = kasRange.filter((k) => k.donatur || k.kategori === 'Donasi' || k.kategori === 'Infaq').length;
+
+        return (
+          <div className="bg-white border border-[#E6DFCD] rounded-3xl p-5 space-y-3 islamic-card-shadow">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-[#14251B]">Ringkasan Narasi Laporan (AI)</h3>
+                <p className="text-xs text-[#687B70] mt-0.5">
+                  Susun narasi laporan bulanan siap kirim ke grup Wali Santri atau Donatur berdasarkan data periode terpilih.
+                </p>
+              </div>
+              <AiNarrativeButton
+                kind="laporan_ringkasan"
+                context={{
+                  namaTpq: db.settings.namaTpq,
+                  periodeAkademik: getPeriodeLabel(periode),
+                  filterKelas:
+                    kelasId === 'all'
+                      ? 'Semua Kelas'
+                      : db.kelas.find((k) => k.id === kelasId)?.nama || '-',
+                  jumlahSantriAktif: filteredSantriIds.size,
+                  totalCatatanAbsensi: absPeriode.length,
+                  jumlahHadir: hadirCount,
+                  jumlahSetoranHafalan: setPeriode.length,
+                  rataRataNilaiSetoran: avgSetoran > 0 ? avgSetoran : 'Belum ada data',
+                  rentangKeuangan: `${formatTanggalIndo(startDate)} s/d ${formatTanggalIndo(endDate)}`,
+                  totalPemasukan: formatRupiah(masukRange),
+                  totalPengeluaran: formatRupiah(keluarRange),
+                  selisihKas: formatRupiah(masukRange - keluarRange),
+                  jumlahTransaksiDonaturInfaq: donaturCount,
+                }}
+                hint={aiReportSummary}
+                label="Susun Ringkasan AI"
+                onGenerated={(text) => setAiReportSummary(text)}
+                onSuccess={() => notify('Ringkasan laporan berhasil disusun dengan AI.')}
+                onError={(msg) => notify(msg, 'error')}
+                className="px-3.5 py-2 text-xs rounded-full self-start sm:self-auto"
+              />
+            </div>
+
+            <textarea
+              rows={4}
+              value={aiReportSummary}
+              onChange={(e) => setAiReportSummary(e.target.value)}
+              placeholder="Klik 'Susun Ringkasan AI' untuk membuat narasi laporan transparan bagi Wali Santri dan Donatur..."
+              className="w-full p-3 rounded-2xl border border-[#DDD5BF] text-xs leading-relaxed text-[#14251B] focus:outline-none focus:border-brand"
+            />
+
+            {aiReportSummary.trim() && (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => copyText(aiReportSummary.trim(), 'ai_summary', 'Ringkasan laporan')}
+                  className="px-3.5 py-1.5 rounded-full border border-[#DDD5BF] hover:border-brand text-xs font-semibold text-[#14251B] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedId === 'ai_summary' ? (
+                    <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  {copiedId === 'ai_summary' ? 'Tersalin' : 'Salin Narasi'}
+                </button>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(aiReportSummary.trim())}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-1.5 rounded-full bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  Bagikan via WA
+                </a>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* Link Publik Laporan untuk Medsos & Website TPQ */}
       <div className="bg-white border border-[#E6DFCD] rounded-3xl overflow-hidden islamic-card-shadow">
         <div className="relative overflow-hidden islamic-hero-gradient p-5 sm:p-6 text-white">
@@ -1670,7 +1833,23 @@ export const AdminSettings: React.FC = () => {
             />
           </div>
           <div className="sm:col-span-2">
-            <label className="block text-[#4B5B55] font-medium mb-1">Slogan / Subjudul Kop</label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block text-[#4B5B55] font-medium">Slogan / Subjudul Kop</label>
+              <AiNarrativeButton
+                kind="settings_tagline"
+                context={{
+                  namaTpq: form.namaTpq,
+                  kota: form.kota,
+                  tahunAjaran: form.tahunAjaran,
+                }}
+                hint={form.tagline}
+                label="Saran AI"
+                disabled={!form.namaTpq.trim()}
+                onGenerated={(text) => setForm({ ...form, tagline: text })}
+                onSuccess={() => notify('Slogan kop lembaga berhasil disusun dengan AI.')}
+                onError={(msg) => notify(msg, 'error')}
+              />
+            </div>
             <input
               value={form.tagline}
               onChange={(e) => setForm({ ...form, tagline: e.target.value })}

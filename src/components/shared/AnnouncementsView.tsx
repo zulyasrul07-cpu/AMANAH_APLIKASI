@@ -3,6 +3,7 @@ import { Bell, Calendar, Info, Megaphone, Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Pengumuman } from '../../lib/types';
 import { formatTanggalIndo, todayISO, uid } from '../../lib/utils';
+import { AiNarrativeButton } from './AiNarrativeButton';
 import { GoldWaveFooter, MosqueSilhouette } from './IslamicDecor';
 import { EmptyState, Modal } from './UiPrimitives';
 
@@ -207,12 +208,30 @@ export const AnnouncementsView: React.FC<Props> = ({ canManage = false }) => {
             </select>
           </div>
           <div>
-            <label className="block font-medium text-[#485C50] mb-1">Isi Pengumuman</label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block font-medium text-[#485C50]">Isi Pengumuman</label>
+              <AiNarrativeButton
+                kind="pengumuman"
+                context={{
+                  namaTpq: db.settings.namaTpq,
+                  judul: judul.trim() || '(Belum diisi)',
+                  kategori,
+                  penulis: currentUser?.nama || 'Admin',
+                  tanggal: formatTanggalIndo(todayISO()),
+                }}
+                hint={isi}
+                label="Tulis AI"
+                disabled={!judul.trim()}
+                onGenerated={(text) => setIsi(text)}
+                onSuccess={() => notify('Isi pengumuman berhasil disusun dengan AI.')}
+                onError={(msg) => notify(msg, 'error')}
+              />
+            </div>
             <textarea
               rows={4}
               value={isi}
               onChange={(e) => setIsi(e.target.value)}
-              placeholder="Tulis rincian pengumuman dengan jelas..."
+              placeholder="Tulis rincian pengumuman atau isi judul lalu klik Tulis AI..."
               className="w-full p-3 rounded-xl border border-[#DDD5BF] focus:outline-none focus:border-brand"
               required
             />
