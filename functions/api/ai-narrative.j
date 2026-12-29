@@ -1,14 +1,26 @@
-export async function onRequestPost({ request, env }) {
+export async function onRequest(context) {
+  const { request, env } = context;
+
+  if (request.method === 'OPTIONS') {
+    return new Response(null, {
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type'
+      }
+    });
+  }
+
   try {
     const apiKey = env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY;
     if (!apiKey) {
       return new Response(
-        JSON.stringify({ error: 'GEMINI_API_KEY belum terbaca di Cloudflare Pages' }),
+        JSON.stringify({ error: 'GEMINI_API_KEY belum diatur di Cloudflare Pages' }),
         { status: 500, headers: { 'Content-Type': 'application/json' } }
       );
     }
 
-    const body = await request.json().catch(() => ({}));
+    const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
     const promptText =
       body.prompt ||
       body.text ||
@@ -17,22 +29,6 @@ export async function onRequestPost({ request, env }) {
       body.topic ||
       (body.data ? JSON.stringify(body.data) : JSON.stringify(body));
 
-    const systemInstruction =
-      'Anda adalah asisten penulis deskripsi dan laporan pendidikan TPQ berbahasa Indonesia yang sopan, jelas, ringkas, dan menarik.';
-
-    const requestBody = JSON.stringify({
-      contents: [
-        {
-          parts: [
-            {
-              text: `${systemInstruction}\n\nBuatkan deskripsi/narasi untuk data berikut:\n${promptText}`
-            }
-          ]
-        }
-      ]
-    });
-
-    // Coba menggunakan gemini-2.5-flash terlebih dahulu, dengan fallback ke gemini-2.0-flash
     const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
     let lastError = null;
 
@@ -41,15 +37,23 @@ export async function onRequestPost({ request, env }) {
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: requestBody
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: `Buatkan deskripsi atau narasi berbahasa Indonesia yang sopan, jelas, dan menarik untuk keperluan TPQ berdasarkan data berikut:\n${promptText}`
+                }
+              ]
+            }
+          ]
+        })
       });
 
       const result = await response.json();
 
       if (response.ok) {
-        const generatedText =
-          result.candidates?.[0]?.content?.parts?.[0]?.text || '';
-
+        const generatedText = result.candidates?.[0]?.content?.parts?.[0]?.text || '';
         return new Response(
           JSON.stringify({
             status: 'ok',
@@ -62,11 +66,11 @@ export async function onRequestPost({ request, env }) {
           { headers: { 'Content-Type': 'application/json' } }
         );
       }
-      lastError = result.error?.message || `Error HTTP ${response.status}`;
+      lastError = result.error?.message || `HTTP ${response.status}`;
     }
 
     return new Response(
-      JSON.stringify({ error: lastError || 'Gagal menghubungi Gemini API' }),
+      JSON.stringify({ error: lastError || 'Gagal memanggil Gemini API' }),
       { status: 502, headers: { 'Content-Type': 'application/json' } }
     );
   } catch (err) {
