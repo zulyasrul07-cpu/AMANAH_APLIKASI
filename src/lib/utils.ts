@@ -202,6 +202,52 @@ export function buildResetPasswordWaUrl(params: {
     : `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 
+export function buildPayrollWaUrl(params: {
+  telepon?: string;
+  namaUstadz: string;
+  bulanLabel: string;
+  sesiMengajar: number;
+  honorMengajarTotal: number;
+  sesiBadal: number;
+  honorBadalTotal: number;
+  gajiPokok: number;
+  tunjangan: number;
+  bonus: number;
+  potongan: number;
+  totalDiterima: number;
+  status: 'draf' | 'dibayarkan';
+  tanggalBayar?: string;
+  catatan?: string;
+  namaTpq: string;
+}): string {
+  const cleanPhone = normalizeWaNumber(params.telepon);
+  const lines = [
+    `Assalamu'alaikum Ustadz/ah *${params.namaUstadz}*,`,
+    ``,
+    `Berikut rincian slip gaji *${params.namaTpq}* periode *${params.bulanLabel}*:`,
+    `• Honor Mengajar (${params.sesiMengajar} sesi): ${formatRupiah(params.honorMengajarTotal)}`,
+    `• Honor Badal (${params.sesiBadal} sesi): ${formatRupiah(params.honorBadalTotal)}`,
+    `• Gaji Pokok: ${formatRupiah(params.gajiPokok)}`,
+    `• Tunjangan: ${formatRupiah(params.tunjangan)}`,
+    ...(params.bonus > 0 ? [`• Bonus: ${formatRupiah(params.bonus)}`] : []),
+    ...(params.potongan > 0 ? [`• Potongan: -${formatRupiah(params.potongan)}`] : []),
+    ``,
+    `*Total Diterima:* ${formatRupiah(params.totalDiterima)}`,
+    `*Status:* ${
+      params.status === 'dibayarkan'
+        ? `Sudah Dibayarkan${params.tanggalBayar ? ` (${formatTanggalIndo(params.tanggalBayar)})` : ''}`
+        : 'Draf Perhitungan'
+    }`,
+    ...(params.catatan?.trim() ? [`*Catatan:* ${params.catatan.trim()}`] : []),
+    ``,
+    `Jazakumullahu Khairan Katsiran atas dedikasi mengajarnya.`,
+  ];
+
+  return cleanPhone
+    ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines.join('\n'))}`
+    : `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
+}
+
 /**
  * Menghasilkan auto-fill Juz, Surat/Jilid, dan Ayat/Halaman lanjutan
  * berdasarkan catatan setoran terakhir santri pada kategori terkait.

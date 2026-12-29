@@ -10,13 +10,14 @@ import {
   Plus,
   Printer,
   Receipt,
+  RotateCcw,
   Sparkles,
   Trash2,
   Wallet,
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import type { KasJenis, KasKategori, KasStatus, TagihanSPP, TransaksiKas } from '../../lib/types';
+import type { BillStatus, KasJenis, KasKategori, KasStatus, TagihanSPP, TransaksiKas } from '../../lib/types';
 import {
   buildWaReminderUrl,
   currentPeriode,
@@ -42,6 +43,24 @@ export const AdminFinance: React.FC = () => {
 
   // Preview transfer modal
   const [proofBill, setProofBill] = useState<TagihanSPP | null>(null);
+
+  // Add / Edit / Revert / Delete Tagihan SPP modals
+  const [billModalOpen, setBillModalOpen] = useState(false);
+  const [editingBill, setEditingBill] = useState<TagihanSPP | null>(null);
+  const [revertingBill, setRevertingBill] = useState<TagihanSPP | null>(null);
+  const [deletingBill, setDeletingBill] = useState<TagihanSPP | null>(null);
+  const [syncKasChecked, setSyncKasChecked] = useState(true);
+  const [billForm, setBillForm] = useState({
+    santriId: '',
+    periode: currentPeriode(),
+    bulanLabel: getPeriodeLabel(currentPeriode()),
+    nominal: 75000,
+    status: 'belum_bayar' as BillStatus,
+    tanggalBayar: todayISO(),
+    metodeBayar: 'Tunai' as 'Tunai' | 'Transfer',
+    noKuitansi: '',
+    catatanPembayaran: '',
+  });
 
   // Add / Edit Kas modal
   const [kasOpen, setKasOpen] = useState(false);
@@ -175,6 +194,284 @@ export const AdminFinance: React.FC = () => {
     );
     setProofBill(null);
     notify('Bukti transfer ditandai ditolak agar Wali dapat mengunggah ulang.', 'warning');
+  };
+
+  const findLinkedKasForBill = (bill: TagihanSPP, kasList: TransaksiKas[]) => {
+    if (bill.kasTransaksiId) {
+      return kasList.find((k) => k.id === bill.kasTransaksiId);
+    }
+    if (bill.noKuitansi) {
+      return kasList.find((k) => k.kategori === 'SPP' && k.referensi === bill.noKuitansi);
+    }
+    return undefined;
+  };
+
+  const openAddBill = () => {
+    const firstSantri = db.santri.find((s) => s.status === 'aktif') || db.santri[0];
+    setEditingBill(null);
+    setSyncKasChecked(true);
+    setBillForm({
+      santriId: firstSantri?.id || '',
+      periode: genPeriode,
+      bulanLabel: getPeriodeLabel(genPeriode),
+      nominal: firstSantri?.nominalSpp || db.settings.nominalSppDefault,
+      status: 'belum_bayar',
+      tanggalBayar: todayISO(),
+      metodeBayar: 'Tunai',
+      noKuitansi: '',
+      catatanPembayaran: '',
+    });
+    setBillModalOpen(true);
+  };
+
+  const openEditBill = (bill: TagihanSPP) => {
+    setEditingBill(bill);
+    setSyncKasChecked(true);
+    setBillForm({
+      santriId: bill.santriId,
+      periode: bill.periode,
+      bulanLabel: bill.bulanLabel,
+      nominal: bill.nominal,
+      status: bill.status,
+      tanggalBayar: bill.tanggalBayar || todayISO(),
+      metodeBayar: bill.metodeBayar || 'Tunai',
+      noKuitansi: bill.noKuitansi || '',
+      catatanPembayaran: bill.catatanPembayaran || '',
+    });
+    setBillModalOpen(true);
+  };
+
+  const handleSaveBill = (e: React.FormEvent) => {
+    e.preventDefault();
+    const nominalVal = Math.max(0, Number(billForm.nominal) || 0);
+    if (!billForm.santriId || nominalVal <= 0 || !billForm.bulanLabel.trim()) return;
+
+    const st = db.santri.find((s) => s.id === billForm.santriId);
+
+    if (editingBill) {
+      updateDb(
+        (prev) => {
+          const linkedKas = findLinkedKasForBill(editingBill, prev.kas);
+          let nextKas = [...prev.kas];
+          let nextKasId = editingBill.kasTransaksiId;
+          let nextKuitansi = billForm.noKuitansi.trim() || editingBill.noKuitansi;
+          let nextTanggalBayar = billForm.tanggalBayar || editingBill.tanggalBayar || todayISO();
+
+          if (billForm.status === 'lunas') {
+            if (!nextKuitansi) {
+              const kwtCount = prev.tagihan.filter((t) => t.status === 'lunas').length;
+              nextKuitansi = generateKuitansiNumber(kwtCount);
+            }
+            if (linkedKas) {
+              nextKasId = linkedKas.id;
+              if (syncKasChecked) {
+                nextKas = nextKas.map((k) =>
+                  k.id === linkedKas.id
+                    ? {
+                        ...k,
+                        tanggal: nextTanggalBayar,
+                        nominal: nominalVal,
+                        keterangan: `SPP ${billForm.bulanLabel.trim()} — ${st?.nama || 'Santri'}`,
+                        referensi: nextKuitansi,
+                      }
+                    : k
+                );
+              }
+            } else if (syncKasChecked) {
+              const newKasId = uid('kas');
+              nextKasId = newKasId;
+              nextKas.push({
+                id: newKasId,
+                tanggal: nextTanggalBayar,
+                jenis: 'pemasukan',
+                kategori: 'SPP',
+                keterangan: `SPP ${billForm.bulanLabel.trim()} — ${st?.nama || 'Santri'}`,
+                nominal: nominalVal,
+                referensi: nextKuitansi,
+                dicatatOleh: currentUser?.nama || 'Admin',
+                status: 'terverifikasi',
+                diverifikasiOleh: currentUser?.nama || 'Admin',
+                tanggalVerifikasi: todayISO(),
+              });
+            }
+          } else {
+            // Reverted away from lunas
+            if (linkedKas && syncKasChecked) {
+              nextKas = nextKas.filter((k) => k.id !== linkedKas.id);
+            }
+            nextKasId = undefined;
+            nextKuitansi = undefined;
+            nextTanggalBayar = '';
+          }
+
+          return {
+            ...prev,
+            kas: nextKas,
+            tagihan: prev.tagihan.map((t) =>
+              t.id === editingBill.id
+                ? {
+                    ...t,
+                    santriId: billForm.santriId,
+                    periode: billForm.periode.trim() || t.periode,
+                    bulanLabel: billForm.bulanLabel.trim(),
+                    nominal: nominalVal,
+                    status: billForm.status,
+                    tanggalBayar: billForm.status === 'lunas' ? nextTanggalBayar : undefined,
+                    metodeBayar: billForm.status === 'lunas' ? billForm.metodeBayar : undefined,
+                    noKuitansi: billForm.status === 'lunas' ? nextKuitansi : undefined,
+                    kasTransaksiId: billForm.status === 'lunas' ? nextKasId : undefined,
+                    catatanPembayaran: billForm.catatanPembayaran.trim() || undefined,
+                  }
+                : t
+            ),
+          };
+        },
+        {
+          action: 'update',
+          entity: 'Tagihan SPP',
+          summary: `Mengedit tagihan ${billForm.bulanLabel.trim()} a.n. ${st?.nama || 'Santri'} (${formatRupiah(nominalVal)})`,
+        }
+      );
+      notify('Tagihan SPP berhasil diperbarui.');
+    } else {
+      const duplicate = db.tagihan.some(
+        (t) => t.santriId === billForm.santriId && t.periode === billForm.periode.trim()
+      );
+      if (duplicate) {
+        notify(
+          `Tagihan ${billForm.bulanLabel.trim()} untuk ${st?.nama || 'santri ini'} sudah ada. Gunakan tombol Edit pada baris tersebut.`,
+          'warning'
+        );
+        return;
+      }
+
+      const isLunas = billForm.status === 'lunas';
+      const kwtCount = db.tagihan.filter((t) => t.status === 'lunas').length;
+      const noKuitansi = isLunas ? billForm.noKuitansi.trim() || generateKuitansiNumber(kwtCount) : undefined;
+      const kasId = isLunas && syncKasChecked ? uid('kas') : undefined;
+      const tglBayar = isLunas ? billForm.tanggalBayar || todayISO() : undefined;
+
+      updateDb(
+        (prev) => ({
+          ...prev,
+          tagihan: [
+            {
+              id: uid('tgh'),
+              santriId: billForm.santriId,
+              periode: billForm.periode.trim() || currentPeriode(),
+              bulanLabel: billForm.bulanLabel.trim(),
+              nominal: nominalVal,
+              status: billForm.status,
+              tanggalGenerate: todayISO(),
+              tanggalBayar: tglBayar,
+              metodeBayar: isLunas ? billForm.metodeBayar : undefined,
+              noKuitansi,
+              kasTransaksiId: kasId,
+              catatanPembayaran: billForm.catatanPembayaran.trim() || undefined,
+            },
+            ...prev.tagihan,
+          ],
+          kas: kasId
+            ? [
+                ...prev.kas,
+                {
+                  id: kasId,
+                  tanggal: tglBayar!,
+                  jenis: 'pemasukan',
+                  kategori: 'SPP',
+                  keterangan: `SPP ${billForm.bulanLabel.trim()} — ${st?.nama || 'Santri'}`,
+                  nominal: nominalVal,
+                  referensi: noKuitansi,
+                  dicatatOleh: currentUser?.nama || 'Admin',
+                  status: 'terverifikasi',
+                  diverifikasiOleh: currentUser?.nama || 'Admin',
+                  tanggalVerifikasi: todayISO(),
+                },
+              ]
+            : prev.kas,
+        }),
+        {
+          action: 'create',
+          entity: 'Tagihan SPP',
+          summary: `Menambah tagihan ${billForm.bulanLabel.trim()} a.n. ${st?.nama || 'Santri'} (${formatRupiah(nominalVal)})`,
+        }
+      );
+      notify('Tagihan SPP baru berhasil ditambahkan.');
+    }
+
+    setBillModalOpen(false);
+    setEditingBill(null);
+  };
+
+  const confirmRevertBill = () => {
+    if (!revertingBill) return;
+    const st = db.santri.find((s) => s.id === revertingBill.santriId);
+    updateDb(
+      (prev) => {
+        const linkedKas = findLinkedKasForBill(revertingBill, prev.kas);
+        return {
+          ...prev,
+          tagihan: prev.tagihan.map((t) =>
+            t.id === revertingBill.id
+              ? {
+                  ...t,
+                  status: 'belum_bayar',
+                  tanggalBayar: undefined,
+                  metodeBayar: undefined,
+                  noKuitansi: undefined,
+                  kasTransaksiId: undefined,
+                }
+              : t
+          ),
+          kas:
+            syncKasChecked && linkedKas
+              ? prev.kas.filter((k) => k.id !== linkedKas.id)
+              : prev.kas,
+        };
+      },
+      {
+        action: 'update',
+        entity: 'Tagihan SPP',
+        summary: `Membatalkan pelunasan SPP ${revertingBill.bulanLabel} a.n. ${st?.nama || 'Santri'}`,
+      }
+    );
+    setRevertingBill(null);
+    notify(
+      syncKasChecked
+        ? 'Pelunasan dibatalkan & catatan kas terkait dihapus.'
+        : 'Status tagihan dikembalikan ke Belum Bayar.',
+      'info'
+    );
+  };
+
+  const confirmDeleteBill = () => {
+    if (!deletingBill) return;
+    const st = db.santri.find((s) => s.id === deletingBill.santriId);
+    updateDb(
+      (prev) => {
+        const linkedKas = findLinkedKasForBill(deletingBill, prev.kas);
+        return {
+          ...prev,
+          tagihan: prev.tagihan.filter((t) => t.id !== deletingBill.id),
+          kas:
+            syncKasChecked && linkedKas
+              ? prev.kas.filter((k) => k.id !== linkedKas.id)
+              : prev.kas,
+        };
+      },
+      {
+        action: 'delete',
+        entity: 'Tagihan SPP',
+        summary: `Menghapus tagihan ${deletingBill.bulanLabel} a.n. ${st?.nama || 'Santri'} (${formatRupiah(deletingBill.nominal)})`,
+      }
+    );
+    setDeletingBill(null);
+    notify(
+      syncKasChecked && deletingBill.status === 'lunas'
+        ? 'Tagihan & catatan kas terkait berhasil dihapus.'
+        : 'Tagihan SPP berhasil dihapus.',
+      'info'
+    );
   };
 
   const openAddKas = () => {
@@ -436,17 +733,27 @@ export const AdminFinance: React.FC = () => {
             <p className="text-xs text-[#6C7D76]">
               Klik <strong className="text-[#14201C]">Bayar Tunai</strong> untuk pelunasan langsung &amp; cetak kuitansi otomatis.
             </p>
-            <select
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              className="h-8 px-2.5 rounded-lg border border-[#D4DDD8] bg-white text-xs"
-            >
-              <option value="all">Semua Status</option>
-              <option value="belum_bayar">Belum Bayar</option>
-              <option value="menunggu_verifikasi">Menunggu Verifikasi</option>
-              <option value="lunas">Lunas</option>
-              <option value="ditolak">Ditolak</option>
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={openAddBill}
+                className="h-8 px-3 rounded-lg bg-[#FAF7EE] border border-[#DDD5BF] hover:border-brand text-xs font-medium text-[#14251B] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 text-brand" />
+                Tambah Tagihan
+              </button>
+              <select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="h-8 px-2.5 rounded-lg border border-[#D4DDD8] bg-white text-xs"
+              >
+                <option value="all">Semua Status</option>
+                <option value="belum_bayar">Belum Bayar</option>
+                <option value="menunggu_verifikasi">Menunggu Verifikasi</option>
+                <option value="lunas">Lunas</option>
+                <option value="ditolak">Ditolak</option>
+              </select>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
@@ -487,32 +794,95 @@ export const AdminFinance: React.FC = () => {
                           : '-'}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                        {t.status === 'lunas' ? (
+                        <div className="inline-flex items-center gap-1">
+                          {t.status === 'lunas' ? (
+                            <button
+                              type="button"
+                              onClick={() => openPrint({ type: 'kuitansi', tagihanId: t.id })}
+                              className="px-2.5 py-1.5 rounded-lg border border-[#D4DDD8] hover:border-brand text-xs font-medium text-[#14201C] inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Receipt className="w-3.5 h-3.5" />
+                              Kuitansi
+                            </button>
+                          ) : t.status === 'menunggu_verifikasi' ? (
+                            <button
+                              type="button"
+                              onClick={() => setProofBill(t)}
+                              className="px-2.5 py-1.5 rounded-lg bg-brand-soft text-brand text-xs font-medium cursor-pointer"
+                            >
+                              Cek Bukti
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => markPaid(t, 'Tunai')}
+                              className="px-2.5 py-1.5 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-medium cursor-pointer"
+                            >
+                              Bayar Tunai
+                            </button>
+                          )}
+
+                          {t.status !== 'lunas' &&
+                            (() => {
+                              const wali = db.wali.find((w) => w.id === st?.waliId);
+                              if (!wali?.telepon) return null;
+                              const waUrl = buildWaReminderUrl({
+                                telepon: wali.telepon,
+                                namaWali: wali.nama || 'Wali Santri',
+                                namaSantri: st?.nama || 'Santri',
+                                rincianBulan: [`${t.bulanLabel} (${formatRupiah(t.nominal)})`],
+                                totalTunggakan: t.nominal,
+                                namaTpq: db.settings.namaTpq,
+                                bankInfo: `${db.settings.bankNama} No. Rek ${db.settings.bankRekening} a.n. ${db.settings.bankAtasNama}`,
+                              });
+                              return (
+                                <a
+                                  href={waUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title="Kirim pengingat WA"
+                                  className="p-1.5 rounded-lg text-[#15803D] hover:bg-[#E7F4EC] transition-colors"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                </a>
+                              );
+                            })()}
+
+                          {t.status === 'lunas' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSyncKasChecked(true);
+                                setRevertingBill(t);
+                              }}
+                              title="Batalkan pelunasan"
+                              className="p-1.5 rounded-lg text-[#6C7D76] hover:text-[#B45309] hover:bg-[#FEF3C7] cursor-pointer"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+
                           <button
                             type="button"
-                            onClick={() => openPrint({ type: 'kuitansi', tagihanId: t.id })}
-                            className="px-2.5 py-1.5 rounded-lg border border-[#D4DDD8] hover:border-brand text-xs font-medium text-[#14201C] inline-flex items-center gap-1"
+                            onClick={() => openEditBill(t)}
+                            title="Edit tagihan"
+                            className="p-1.5 rounded-lg text-[#6C7D76] hover:text-[#14201C] hover:bg-[#F1F5F3] cursor-pointer"
                           >
-                            <Receipt className="w-3.5 h-3.5" />
-                            Kuitansi
+                            <Pencil className="w-3.5 h-3.5" />
                           </button>
-                        ) : t.status === 'menunggu_verifikasi' ? (
+
                           <button
                             type="button"
-                            onClick={() => setProofBill(t)}
-                            className="px-2.5 py-1.5 rounded-lg bg-brand-soft text-brand text-xs font-medium"
+                            onClick={() => {
+                              setSyncKasChecked(true);
+                              setDeletingBill(t);
+                            }}
+                            title="Hapus tagihan"
+                            className="p-1.5 rounded-lg text-[#6C7D76] hover:text-[#DC2626] hover:bg-[#FEF2F2] cursor-pointer"
                           >
-                            Cek Bukti
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => markPaid(t, 'Tunai')}
-                            className="px-2.5 py-1.5 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-medium"
-                          >
-                            Bayar Tunai
-                          </button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1134,6 +1504,286 @@ export const AdminFinance: React.FC = () => {
                 type="button"
                 onClick={confirmDeleteKas}
                 className="px-4 py-2 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white font-medium"
+              >
+                Ya, Hapus
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal Tambah / Edit Tagihan SPP */}
+      <Modal
+        open={billModalOpen}
+        onClose={() => {
+          setBillModalOpen(false);
+          setEditingBill(null);
+        }}
+        title={editingBill ? 'Edit Tagihan SPP' : 'Tambah Tagihan SPP'}
+        subtitle="Perubahan nominal atau status Lunas dapat disinkronkan otomatis dengan Buku Kas Umum"
+      >
+        <form onSubmit={handleSaveBill} className="space-y-3.5 text-xs">
+          <div>
+            <label className="block text-[#4B5B55] font-medium mb-1">Santri</label>
+            <select
+              value={billForm.santriId}
+              disabled={Boolean(editingBill)}
+              onChange={(e) => {
+                const s = db.santri.find((x) => x.id === e.target.value);
+                setBillForm({
+                  ...billForm,
+                  santriId: e.target.value,
+                  nominal: s?.nominalSpp || billForm.nominal,
+                });
+              }}
+              className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8] bg-white disabled:bg-[#F6F8F7]"
+              required
+            >
+              <option value="">-- Pilih Santri --</option>
+              {db.santri.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.nama} ({s.nis})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[#4B5B55] font-medium mb-1">Kode Periode</label>
+              <input
+                type="month"
+                value={/^\d{4}-\d{2}$/.test(billForm.periode) ? billForm.periode : ''}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setBillForm({
+                    ...billForm,
+                    periode: val,
+                    bulanLabel: val ? getPeriodeLabel(val) : billForm.bulanLabel,
+                  });
+                }}
+                className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8] font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[#4B5B55] font-medium mb-1">Label Tagihan</label>
+              <input
+                type="text"
+                value={billForm.bulanLabel}
+                onChange={(e) => setBillForm({ ...billForm, bulanLabel: e.target.value })}
+                placeholder="Mis: Desember 2026"
+                className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8]"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[#4B5B55] font-medium mb-1">Nominal (Rp)</label>
+              <input
+                type="number"
+                min={1000}
+                step={500}
+                value={billForm.nominal}
+                onChange={(e) => setBillForm({ ...billForm, nominal: Number(e.target.value) })}
+                className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8] font-mono"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[#4B5B55] font-medium mb-1">Status Tagihan</label>
+              <select
+                value={billForm.status}
+                onChange={(e) => setBillForm({ ...billForm, status: e.target.value as BillStatus })}
+                className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8] bg-white"
+              >
+                <option value="belum_bayar">Belum Bayar</option>
+                <option value="menunggu_verifikasi">Menunggu Verifikasi</option>
+                <option value="lunas">Lunas</option>
+                <option value="ditolak">Ditolak</option>
+              </select>
+            </div>
+          </div>
+
+          {billForm.status === 'lunas' && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-[#F6F8F7] border border-[#E1E7E4]">
+              <div>
+                <label className="block text-[#4B5B55] font-medium mb-1">Tanggal Bayar</label>
+                <input
+                  type="date"
+                  value={billForm.tanggalBayar}
+                  onChange={(e) => setBillForm({ ...billForm, tanggalBayar: e.target.value })}
+                  className="w-full h-9 px-2.5 rounded-lg border border-[#D4DDD8] font-mono bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[#4B5B55] font-medium mb-1">Metode</label>
+                <select
+                  value={billForm.metodeBayar}
+                  onChange={(e) =>
+                    setBillForm({ ...billForm, metodeBayar: e.target.value as 'Tunai' | 'Transfer' })
+                  }
+                  className="w-full h-9 px-2.5 rounded-lg border border-[#D4DDD8] bg-white"
+                >
+                  <option value="Tunai">Tunai</option>
+                  <option value="Transfer">Transfer</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[#4B5B55] font-medium mb-1">No. Kuitansi</label>
+                <input
+                  type="text"
+                  value={billForm.noKuitansi}
+                  onChange={(e) => setBillForm({ ...billForm, noKuitansi: e.target.value })}
+                  placeholder="Otomatis jika kosong"
+                  className="w-full h-9 px-2.5 rounded-lg border border-[#D4DDD8] font-mono bg-white"
+                />
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-[#4B5B55] font-medium mb-1">Catatan (Opsional)</label>
+            <input
+              type="text"
+              value={billForm.catatanPembayaran}
+              onChange={(e) => setBillForm({ ...billForm, catatanPembayaran: e.target.value })}
+              placeholder="Contoh: Keringanan infaq atau catatan pembayaran"
+              className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8]"
+            />
+          </div>
+
+          <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#FAF7EE] border border-[#E6DFCD] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={syncKasChecked}
+              onChange={(e) => setSyncKasChecked(e.target.checked)}
+              className="mt-0.5 rounded border-[#D4DDD8]"
+            />
+            <span className="text-[11px] text-[#485C50] leading-relaxed">
+              Sinkronkan otomatis dengan <strong>Buku Kas Umum</strong> (tambah, perbarui, atau hapus transaksi SPP terkait agar saldo selalu akurat).
+            </span>
+          </label>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-[#E1E7E4]">
+            <button
+              type="button"
+              onClick={() => {
+                setBillModalOpen(false);
+                setEditingBill(null);
+              }}
+              className="px-4 py-2 rounded-lg border border-[#D4DDD8] text-[#4B5B55] cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white font-medium cursor-pointer"
+            >
+              {editingBill ? 'Simpan Perubahan' : 'Tambah Tagihan'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Konfirmasi Batalkan Pelunasan */}
+      <Modal
+        open={Boolean(revertingBill)}
+        onClose={() => setRevertingBill(null)}
+        title="Batalkan Pelunasan SPP?"
+        maxWidth="max-w-sm"
+      >
+        {revertingBill && (
+          <div className="space-y-4 text-xs">
+            <p className="text-[#4B5B55] leading-relaxed">
+              Status tagihan{' '}
+              <strong className="text-[#14201C]">{revertingBill.bulanLabel}</strong> a.n.{' '}
+              <strong className="text-[#14201C]">
+                {db.santri.find((s) => s.id === revertingBill.santriId)?.nama || 'Santri'}
+              </strong>{' '}
+              ({formatRupiah(revertingBill.nominal)}) akan dikembalikan menjadi{' '}
+              <strong className="text-[#B45309]">Belum Bayar</strong>.
+            </p>
+            {Boolean(findLinkedKasForBill(revertingBill, db.kas)) && (
+              <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#FEF3C7]/60 border border-[#F59E0B]/40 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={syncKasChecked}
+                  onChange={(e) => setSyncKasChecked(e.target.checked)}
+                  className="mt-0.5 rounded border-[#D4DDD8]"
+                />
+                <span className="text-[11px] text-[#92400E]">
+                  Hapus juga transaksi pemasukan SPP terkait di Buku Kas Umum.
+                </span>
+              </label>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRevertingBill(null)}
+                className="px-4 py-2 rounded-lg border border-[#D4DDD8] text-[#4B5B55] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={confirmRevertBill}
+                className="px-4 py-2 rounded-lg bg-[#B45309] hover:bg-[#92400E] text-white font-medium cursor-pointer"
+              >
+                Ya, Batalkan Lunas
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal Konfirmasi Hapus Tagihan SPP */}
+      <Modal
+        open={Boolean(deletingBill)}
+        onClose={() => setDeletingBill(null)}
+        title="Hapus Tagihan SPP?"
+        maxWidth="max-w-sm"
+      >
+        {deletingBill && (
+          <div className="space-y-4 text-xs">
+            <p className="text-[#4B5B55] leading-relaxed">
+              Anda akan menghapus tagihan{' '}
+              <strong className="text-[#14201C]">{deletingBill.bulanLabel}</strong> a.n.{' '}
+              <strong className="text-[#14201C]">
+                {db.santri.find((s) => s.id === deletingBill.santriId)?.nama || 'Santri'}
+              </strong>{' '}
+              senilai{' '}
+              <strong className="font-mono text-[#DC2626]">
+                {formatRupiah(deletingBill.nominal)}
+              </strong>
+              .
+            </p>
+            {deletingBill.status === 'lunas' && Boolean(findLinkedKasForBill(deletingBill, db.kas)) && (
+              <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={syncKasChecked}
+                  onChange={(e) => setSyncKasChecked(e.target.checked)}
+                  className="mt-0.5 rounded border-[#D4DDD8]"
+                />
+                <span className="text-[11px] text-[#991B1B]">
+                  Hapus juga catatan pemasukan SPP terkait di Buku Kas Umum agar saldo akurat.
+                </span>
+              </label>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeletingBill(null)}
+                className="px-4 py-2 rounded-lg border border-[#D4DDD8] text-[#4B5B55] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteBill}
+                className="px-4 py-2 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white font-medium cursor-pointer"
               >
                 Ya, Hapus
               </button>

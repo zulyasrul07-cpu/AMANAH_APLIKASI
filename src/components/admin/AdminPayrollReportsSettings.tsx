@@ -10,15 +10,20 @@ import {
   ExternalLink,
   Globe,
   Link2,
+  MessageCircle,
+  Pencil,
   Printer,
+  RotateCcw,
   Save,
   Share2,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { isAttendanceApproved } from '../../lib/attendancePrivacy';
-import type { PayrollRecord, PublicReportKind } from '../../lib/types';
+import type { PayrollRecord, PublicReportKind, TransaksiKas } from '../../lib/types';
 import {
+  buildPayrollWaUrl,
   currentPeriode,
   exportToCSV,
   formatRupiah,
@@ -29,6 +34,7 @@ import {
   uid,
 } from '../../lib/utils';
 import { GoldWaveFooter, MosqueSilhouette } from '../shared/IslamicDecor';
+import { Modal } from '../shared/UiPrimitives';
 /* ───────────────────────── PAYROLL USTADZ ───────────────────────── */
 
 export const AdminPayroll: React.FC = () => {
@@ -41,6 +47,22 @@ export const AdminPayroll: React.FC = () => {
       { gajiPokok: number; tunjangan: number; bonus: number; potongan: number; catatan: string }
     >
   >({});
+
+  // Edit / Revert / Delete modals for Payroll records
+  const [editingPayroll, setEditingPayroll] = useState<PayrollRecord | null>(null);
+  const [revertingPayroll, setRevertingPayroll] = useState<PayrollRecord | null>(null);
+  const [deletingPayroll, setDeletingPayroll] = useState<PayrollRecord | null>(null);
+  const [syncPayrollKas, setSyncPayrollKas] = useState(true);
+  const [payrollForm, setPayrollForm] = useState({
+    honorPerSesi: 0,
+    honorBadal: 0,
+    gajiPokok: 0,
+    tunjangan: 0,
+    bonus: 0,
+    potongan: 0,
+    tanggalBayar: todayISO(),
+    catatan: '',
+  });
 
   if (!db) return null;
 
@@ -93,7 +115,21 @@ export const AdminPayroll: React.FC = () => {
       status: saved?.status || 'draf',
       tanggalBayar: saved?.tanggalBayar,
       catatan,
+      kasTransaksiId: saved?.kasTransaksiId,
     };
+  };
+
+  const findLinkedKasForPayroll = (rec: PayrollRecord, kasList: TransaksiKas[]) => {
+    if (rec.kasTransaksiId) {
+      return kasList.find((k) => k.id === rec.kasTransaksiId);
+    }
+    const ust = db.ustadz.find((u) => u.id === rec.ustadzId);
+    return kasList.find(
+      (k) =>
+        k.kategori === 'Honor Ustadz' &&
+        k.referensi === `PYR-${rec.periode}` &&
+        (ust?.nama ? k.keterangan.includes(ust.nama) : false)
+    );
   };
 
   const patchEdit = (
@@ -142,10 +178,12 @@ export const AdminPayroll: React.FC = () => {
 
   const paySlip = (record: PayrollRecord) => {
     const ust = db.ustadz.find((u) => u.id === record.ustadzId);
+    const kasId = uid('kas');
     const finalRec: PayrollRecord = {
       ...record,
       status: 'dibayarkan',
       tanggalBayar: todayISO(),
+      kasTransaksiId: kasId,
     };
 
     updateDb(
@@ -158,7 +196,7 @@ export const AdminPayroll: React.FC = () => {
         const nextKas = [
           ...prev.kas,
           {
-            id: uid('kas'),
+            id: kasId,
             tanggal: todayISO(),
             jenis: 'pengeluaran' as const,
             kategori: 'Honor Ustadz' as const,
@@ -183,6 +221,166 @@ export const AdminPayroll: React.FC = () => {
 
     notify(`Slip gaji ${ust?.nama} ditandai dibayarkan & masuk Buku Kas Umum.`);
     openPrint({ type: 'slip_gaji', payroll: finalRec });
+  };
+
+  const openEditPayroll = (rec: PayrollRecord) => {
+    setEditingPayroll(rec);
+    setSyncPayrollKas(true);
+    setPayrollForm({
+      honorPerSesi: rec.honorPerSesi,
+      honorBadal: rec.honorBadal,
+      gajiPokok: rec.gajiPokok,
+      tunjangan: rec.tunjangan,
+      bonus: rec.bonus,
+      potongan: rec.potongan,
+      tanggalBayar: rec.tanggalBayar || todayISO(),
+      catatan: rec.catatan || '',
+    });
+  };
+
+  const handleSaveEditPayroll = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPayroll) return;
+    const ust = db.ustadz.find((u) => u.id === editingPayroll.ustadzId);
+    const honorPerSesi = Math.max(0, Number(payrollForm.honorPerSesi) || 0);
+    const honorBadal = Math.max(0, Number(payrollForm.honorBadal) || 0);
+    const gajiPokok = Math.max(0, Number(payrollForm.gajiPokok) || 0);
+    const tunjangan = Math.max(0, Number(payrollForm.tunjangan) || 0);
+    const bonus = Math.max(0, Number(payrollForm.bonus) || 0);
+    const potongan = Math.max(0, Number(payrollForm.potongan) || 0);
+    const totalDiterima =
+      editingPayroll.sesiMengajar * honorPerSesi +
+      editingPayroll.sesiBadal * honorBadal +
+      gajiPokok +
+      tunjangan +
+      bonus -
+      potongan;
+
+    const updatedRec: PayrollRecord = {
+      ...editingPayroll,
+      honorPerSesi,
+      honorBadal,
+      gajiPokok,
+      tunjangan,
+      bonus,
+      potongan,
+      totalDiterima,
+      tanggalBayar:
+        editingPayroll.status === 'dibayarkan'
+          ? payrollForm.tanggalBayar || editingPayroll.tanggalBayar || todayISO()
+          : undefined,
+      catatan: payrollForm.catatan.trim(),
+    };
+
+    updateDb(
+      (prev) => {
+        const exists = prev.payroll.some((p) => p.id === updatedRec.id);
+        const nextPayroll = exists
+          ? prev.payroll.map((p) => (p.id === updatedRec.id ? updatedRec : p))
+          : [...prev.payroll, updatedRec];
+
+        let nextKas = prev.kas;
+        if (updatedRec.status === 'dibayarkan' && syncPayrollKas) {
+          const linkedKas = findLinkedKasForPayroll(editingPayroll, prev.kas);
+          if (linkedKas) {
+            nextKas = prev.kas.map((k) =>
+              k.id === linkedKas.id
+                ? {
+                    ...k,
+                    tanggal: updatedRec.tanggalBayar || k.tanggal,
+                    nominal: updatedRec.totalDiterima,
+                    keterangan: `Gaji & Honor ${updatedRec.bulanLabel} — ${ust?.nama || 'Ustadz'}`,
+                  }
+                : k
+            );
+          }
+        }
+
+        return { ...prev, payroll: nextPayroll, kas: nextKas };
+      },
+      {
+        action: 'update',
+        entity: 'Payroll',
+        summary: `Mengedit slip gaji ${updatedRec.bulanLabel} untuk ${ust?.nama} (${formatRupiah(updatedRec.totalDiterima)})`,
+      }
+    );
+
+    setEdits((prev) => {
+      const next = { ...prev };
+      delete next[updatedRec.ustadzId];
+      return next;
+    });
+    setEditingPayroll(null);
+    notify(`Slip gaji ${ust?.nama} berhasil diperbarui.`);
+  };
+
+  const confirmRevertPayroll = () => {
+    if (!revertingPayroll) return;
+    const ust = db.ustadz.find((u) => u.id === revertingPayroll.ustadzId);
+    updateDb(
+      (prev) => {
+        const linkedKas = findLinkedKasForPayroll(revertingPayroll, prev.kas);
+        return {
+          ...prev,
+          payroll: prev.payroll.map((p) =>
+            p.id === revertingPayroll.id
+              ? {
+                  ...p,
+                  status: 'draf',
+                  tanggalBayar: undefined,
+                  kasTransaksiId: undefined,
+                }
+              : p
+          ),
+          kas:
+            syncPayrollKas && linkedKas
+              ? prev.kas.filter((k) => k.id !== linkedKas.id)
+              : prev.kas,
+        };
+      },
+      {
+        action: 'update',
+        entity: 'Payroll',
+        summary: `Membatalkan pembayaran gaji ${revertingPayroll.bulanLabel} untuk ${ust?.nama}`,
+      }
+    );
+    setRevertingPayroll(null);
+    notify(
+      syncPayrollKas
+        ? `Pembayaran gaji ${ust?.nama} dibatalkan & catatan kas terkait dihapus.`
+        : `Status gaji ${ust?.nama} dikembalikan ke Draf.`,
+      'info'
+    );
+  };
+
+  const confirmDeletePayroll = () => {
+    if (!deletingPayroll) return;
+    const ust = db.ustadz.find((u) => u.id === deletingPayroll.ustadzId);
+    updateDb(
+      (prev) => {
+        const linkedKas = findLinkedKasForPayroll(deletingPayroll, prev.kas);
+        return {
+          ...prev,
+          payroll: prev.payroll.filter((p) => p.id !== deletingPayroll.id),
+          kas:
+            syncPayrollKas && deletingPayroll.status === 'dibayarkan' && linkedKas
+              ? prev.kas.filter((k) => k.id !== linkedKas.id)
+              : prev.kas,
+        };
+      },
+      {
+        action: 'delete',
+        entity: 'Payroll',
+        summary: `Menghapus slip gaji ${deletingPayroll.bulanLabel} untuk ${ust?.nama}`,
+      }
+    );
+    setEdits((prev) => {
+      const next = { ...prev };
+      delete next[deletingPayroll.ustadzId];
+      return next;
+    });
+    setDeletingPayroll(null);
+    notify(`Slip gaji ${ust?.nama} berhasil dihapus.`, 'info');
   };
 
   const rows = db.ustadz
@@ -429,33 +627,123 @@ export const AdminPayroll: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => saveDraft(rec)}
-                      className="px-3.5 py-2 rounded-lg border border-[#D4DDD8] hover:border-brand text-xs font-medium text-[#14201C] inline-flex items-center gap-1.5"
+                      className="px-3.5 py-2 rounded-lg border border-[#D4DDD8] hover:border-brand text-xs font-medium text-[#14201C] inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Save className="w-3.5 h-3.5" />
                       Simpan Draf
                     </button>
                   )}
+
                   <button
                     type="button"
                     onClick={() => openPrint({ type: 'slip_gaji', payroll: rec })}
-                    className="px-3.5 py-2 rounded-lg border border-[#D4DDD8] hover:border-brand text-xs font-medium text-[#14201C] inline-flex items-center gap-1.5"
+                    className="px-3.5 py-2 rounded-lg border border-[#D4DDD8] hover:border-brand text-xs font-medium text-[#14201C] inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5" />
                     Cetak Slip Gaji
                   </button>
-                  {rec.status !== 'dibayarkan' ? (
-                    <button
-                      type="button"
-                      onClick={() => paySlip(rec)}
-                      className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-medium inline-flex items-center gap-1.5"
+
+                  {ust.telepon && (
+                    <a
+                      href={buildPayrollWaUrl({
+                        telepon: ust.telepon,
+                        namaUstadz: ust.nama,
+                        bulanLabel: rec.bulanLabel,
+                        sesiMengajar: rec.sesiMengajar,
+                        honorMengajarTotal: rec.sesiMengajar * rec.honorPerSesi,
+                        sesiBadal: rec.sesiBadal,
+                        honorBadalTotal: rec.sesiBadal * rec.honorBadal,
+                        gajiPokok: rec.gajiPokok,
+                        tunjangan: rec.tunjangan,
+                        bonus: rec.bonus,
+                        potongan: rec.potongan,
+                        totalDiterima: rec.totalDiterima,
+                        status: rec.status,
+                        tanggalBayar: rec.tanggalBayar,
+                        catatan: rec.catatan,
+                        namaTpq: db.settings.namaTpq,
+                      })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Kirim rincian slip gaji via WhatsApp"
+                      className="px-3 py-2 rounded-lg border border-[#CBE6D4] bg-[#E7F4EC]/70 hover:bg-[#E7F4EC] text-[#15803D] text-xs font-medium inline-flex items-center gap-1.5"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Bayarkan &amp; Catat ke Kas
-                    </button>
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      WA
+                    </a>
+                  )}
+
+                  {rec.status !== 'dibayarkan' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => paySlip(rec)}
+                        className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Bayarkan &amp; Catat ke Kas
+                      </button>
+                      {(db.payroll.some((p) => p.id === rec.id) || edits[ust.id]) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (db.payroll.some((p) => p.id === rec.id)) {
+                              setSyncPayrollKas(true);
+                              setDeletingPayroll(rec);
+                            } else {
+                              setEdits((prev) => {
+                                const next = { ...prev };
+                                delete next[ust.id];
+                                return next;
+                              });
+                              notify(`Perubahan draf ${ust.nama} direset.`, 'info');
+                            }
+                          }}
+                          title="Hapus draf gaji"
+                          className="p-2 rounded-lg border border-[#E1E7E4] text-[#6C7D76] hover:text-[#DC2626] hover:border-[#FECACA] hover:bg-[#FEF2F2] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </>
                   ) : (
-                    <span className="text-xs text-[#15803D] font-medium px-2">
-                      Dibayarkan {formatTanggalIndo(rec.tanggalBayar)}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs text-[#15803D] font-medium px-2">
+                        Dibayarkan {formatTanggalIndo(rec.tanggalBayar)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openEditPayroll(rec)}
+                        title="Edit slip gaji"
+                        className="px-2.5 py-2 rounded-lg border border-[#D4DDD8] hover:border-brand text-xs font-medium text-[#14201C] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSyncPayrollKas(true);
+                          setRevertingPayroll(rec);
+                        }}
+                        title="Batalkan pembayaran & kembalikan ke Draf"
+                        className="px-2.5 py-2 rounded-lg border border-[#F59E0B]/40 text-[#B45309] hover:bg-[#FEF3C7] text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Batal Bayar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSyncPayrollKas(true);
+                          setDeletingPayroll(rec);
+                        }}
+                        title="Hapus slip gaji"
+                        className="p-2 rounded-lg border border-[#FECACA] text-[#DC2626] hover:bg-[#FEF2F2] cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -463,6 +751,291 @@ export const AdminPayroll: React.FC = () => {
           );
         })}
       </div>
+
+      {/* Modal Edit Slip Gaji */}
+      <Modal
+        open={Boolean(editingPayroll)}
+        onClose={() => setEditingPayroll(null)}
+        title="Edit Slip Gaji Ustadz"
+        subtitle={
+          editingPayroll
+            ? `${db.ustadz.find((u) => u.id === editingPayroll.ustadzId)?.nama || 'Ustadz'} · ${editingPayroll.bulanLabel}`
+            : ''
+        }
+      >
+        {editingPayroll && (() => {
+          const previewTotal =
+            editingPayroll.sesiMengajar * (Number(payrollForm.honorPerSesi) || 0) +
+            editingPayroll.sesiBadal * (Number(payrollForm.honorBadal) || 0) +
+            (Number(payrollForm.gajiPokok) || 0) +
+            (Number(payrollForm.tunjangan) || 0) +
+            (Number(payrollForm.bonus) || 0) -
+            (Number(payrollForm.potongan) || 0);
+          return (
+            <form onSubmit={handleSaveEditPayroll} className="space-y-3.5 text-xs">
+              <div className="p-3 rounded-xl bg-[#FAF7EE] border border-[#E6DFCD] flex items-center justify-between">
+                <span className="text-[#485C50]">Total Diterima (Take Home Pay)</span>
+                <span className="font-mono font-bold text-base text-brand">
+                  {formatRupiah(previewTotal)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[#4B5B55] font-medium mb-1">
+                    Honor / Sesi ({editingPayroll.sesiMengajar} sesi)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={payrollForm.honorPerSesi}
+                    onChange={(e) =>
+                      setPayrollForm({ ...payrollForm, honorPerSesi: Number(e.target.value) })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8] font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#4B5B55] font-medium mb-1">
+                    Honor Badal ({editingPayroll.sesiBadal} sesi)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={payrollForm.honorBadal}
+                    onChange={(e) =>
+                      setPayrollForm({ ...payrollForm, honorBadal: Number(e.target.value) })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8] font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[#4B5B55] font-medium mb-1">Gaji Pokok (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={payrollForm.gajiPokok}
+                    onChange={(e) =>
+                      setPayrollForm({ ...payrollForm, gajiPokok: Number(e.target.value) })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8] font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#4B5B55] font-medium mb-1">Tunjangan (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={payrollForm.tunjangan}
+                    onChange={(e) =>
+                      setPayrollForm({ ...payrollForm, tunjangan: Number(e.target.value) })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8] font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[#4B5B55] font-medium mb-1">Bonus (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={payrollForm.bonus}
+                    onChange={(e) =>
+                      setPayrollForm({ ...payrollForm, bonus: Number(e.target.value) })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8] font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#4B5B55] font-medium mb-1">Potongan (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={payrollForm.potongan}
+                    onChange={(e) =>
+                      setPayrollForm({ ...payrollForm, potongan: Number(e.target.value) })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8] font-mono"
+                  />
+                </div>
+              </div>
+
+              {editingPayroll.status === 'dibayarkan' && (
+                <div>
+                  <label className="block text-[#4B5B55] font-medium mb-1">Tanggal Bayar</label>
+                  <input
+                    type="date"
+                    value={payrollForm.tanggalBayar}
+                    onChange={(e) =>
+                      setPayrollForm({ ...payrollForm, tanggalBayar: e.target.value })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8] font-mono"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[#4B5B55] font-medium mb-1">Catatan Slip Gaji</label>
+                <input
+                  type="text"
+                  value={payrollForm.catatan}
+                  onChange={(e) => setPayrollForm({ ...payrollForm, catatan: e.target.value })}
+                  placeholder="Catatan tambahan (opsional)"
+                  className="w-full h-9 px-3 rounded-lg border border-[#D4DDD8]"
+                />
+              </div>
+
+              {editingPayroll.status === 'dibayarkan' &&
+                Boolean(findLinkedKasForPayroll(editingPayroll, db.kas)) && (
+                  <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#E7F4EC]/60 border border-[#CBE6D4] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={syncPayrollKas}
+                      onChange={(e) => setSyncPayrollKas(e.target.checked)}
+                      className="mt-0.5 rounded border-[#D4DDD8]"
+                    />
+                    <span className="text-[11px] text-[#2F5B3D]">
+                      Perbarui nominal &amp; tanggal pengeluaran terkait di Buku Kas Umum secara otomatis.
+                    </span>
+                  </label>
+                )}
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#E1E7E4]">
+                <button
+                  type="button"
+                  onClick={() => setEditingPayroll(null)}
+                  className="px-4 py-2 rounded-lg border border-[#D4DDD8] text-[#4B5B55] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg bg-brand hover:bg-brand-hover text-white font-medium cursor-pointer"
+                >
+                  Simpan Perubahan
+                </button>
+              </div>
+            </form>
+          );
+        })()}
+      </Modal>
+
+      {/* Modal Konfirmasi Batalkan Pembayaran Gaji */}
+      <Modal
+        open={Boolean(revertingPayroll)}
+        onClose={() => setRevertingPayroll(null)}
+        title="Batalkan Pembayaran Gaji?"
+        maxWidth="max-w-sm"
+      >
+        {revertingPayroll && (
+          <div className="space-y-4 text-xs">
+            <p className="text-[#4B5B55] leading-relaxed">
+              Status slip gaji{' '}
+              <strong className="text-[#14201C]">{revertingPayroll.bulanLabel}</strong> milik{' '}
+              <strong className="text-[#14201C]">
+                {db.ustadz.find((u) => u.id === revertingPayroll.ustadzId)?.nama || 'Ustadz'}
+              </strong>{' '}
+              ({formatRupiah(revertingPayroll.totalDiterima)}) akan dikembalikan ke{' '}
+              <strong className="text-[#B45309]">Draf</strong> agar bisa diedit ulang.
+            </p>
+            {Boolean(findLinkedKasForPayroll(revertingPayroll, db.kas)) && (
+              <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#FEF3C7]/60 border border-[#F59E0B]/40 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={syncPayrollKas}
+                  onChange={(e) => setSyncPayrollKas(e.target.checked)}
+                  className="mt-0.5 rounded border-[#D4DDD8]"
+                />
+                <span className="text-[11px] text-[#92400E]">
+                  Hapus juga catatan pengeluaran Honor Ustadz terkait di Buku Kas Umum.
+                </span>
+              </label>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRevertingPayroll(null)}
+                className="px-4 py-2 rounded-lg border border-[#D4DDD8] text-[#4B5B55] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={confirmRevertPayroll}
+                className="px-4 py-2 rounded-lg bg-[#B45309] hover:bg-[#92400E] text-white font-medium cursor-pointer"
+              >
+                Ya, Batalkan Bayar
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal Konfirmasi Hapus Slip Gaji */}
+      <Modal
+        open={Boolean(deletingPayroll)}
+        onClose={() => setDeletingPayroll(null)}
+        title="Hapus Slip Gaji?"
+        maxWidth="max-w-sm"
+      >
+        {deletingPayroll && (
+          <div className="space-y-4 text-xs">
+            <p className="text-[#4B5B55] leading-relaxed">
+              Anda akan menghapus data slip gaji{' '}
+              <strong className="text-[#14201C]">{deletingPayroll.bulanLabel}</strong> untuk{' '}
+              <strong className="text-[#14201C]">
+                {db.ustadz.find((u) => u.id === deletingPayroll.ustadzId)?.nama || 'Ustadz'}
+              </strong>{' '}
+              senilai{' '}
+              <strong className="font-mono text-[#DC2626]">
+                {formatRupiah(deletingPayroll.totalDiterima)}
+              </strong>
+              .
+            </p>
+            {deletingPayroll.status === 'dibayarkan' &&
+              Boolean(findLinkedKasForPayroll(deletingPayroll, db.kas)) && (
+                <label className="flex items-start gap-2 p-2.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={syncPayrollKas}
+                    onChange={(e) => setSyncPayrollKas(e.target.checked)}
+                    className="mt-0.5 rounded border-[#D4DDD8]"
+                  />
+                  <span className="text-[11px] text-[#991B1B]">
+                    Hapus juga catatan pengeluaran Honor Ustadz terkait di Buku Kas Umum agar saldo akurat.
+                  </span>
+                </label>
+              )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeletingPayroll(null)}
+                className="px-4 py-2 rounded-lg border border-[#D4DDD8] text-[#4B5B55] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeletePayroll}
+                className="px-4 py-2 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white font-medium cursor-pointer"
+              >
+                Ya, Hapus
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

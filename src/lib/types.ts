@@ -246,6 +246,7 @@ export interface PayrollRecord {
   status: 'draf' | 'dibayarkan';
   tanggalBayar?: string;
   catatan?: string;
+  kasTransaksiId?: string;
 }
 
 export interface Pengumuman {
