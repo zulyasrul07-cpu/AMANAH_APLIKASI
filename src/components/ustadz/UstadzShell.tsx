@@ -17,6 +17,7 @@ import {
   QrCode,
   Settings,
   ShieldCheck,
+  Sparkles,
   User,
   UserCheck,
   Wallet,
@@ -44,6 +45,7 @@ import {
   uid,
 } from '../../lib/utils';
 import { AiNarrativeButton } from '../shared/AiNarrativeButton';
+import { AiNarrativeStudio } from '../shared/AiNarrativeStudio';
 import { AnnouncementsView } from '../shared/AnnouncementsView';
 import { ProfileView } from '../shared/ProfileView';
 import {
@@ -65,6 +67,7 @@ type UstadzTab =
   | 'setoran'
   | 'raport'
   | 'gaji'
+  | 'narasi_ai'
   | 'pengaturan'
   | 'profil'
   | 'pengumuman';
@@ -76,6 +79,7 @@ const VALID_USTADZ_TABS = new Set<string>([
   'setoran',
   'raport',
   'gaji',
+  'narasi_ai',
   'pengaturan',
   'profil',
   'pengumuman',
@@ -87,6 +91,7 @@ const DESKTOP_NAV = [
   { id: 'mengajar', label: 'Mengajar', icon: UserCheck },
   { id: 'setoran', label: 'Setoran', icon: BookOpenCheck },
   { id: 'raport', label: 'Raport', icon: Award },
+  { id: 'narasi_ai', label: 'Narasi AI', icon: Sparkles },
   { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
   { id: 'profil', label: 'Profil', icon: User },
 ] as const;
@@ -512,6 +517,7 @@ export const UstadzShell: React.FC = () => {
     setoran: 'Hafalan & Tilawah',
     raport: 'Raport & Ujian',
     gaji: 'Slip Gaji Saya',
+    narasi_ai: 'Studio Narasi AI',
     pengaturan: 'Pengaturan Guru',
     profil: 'Profil Saya',
     pengumuman: 'Pengumuman',
@@ -740,6 +746,24 @@ export const UstadzShell: React.FC = () => {
 
             {/* Clean Chevron List Card */}
             <div className="bg-white border border-[#E6DFCD] rounded-3xl overflow-hidden islamic-card-shadow divide-y divide-[#F0EAD8]">
+              <button
+                type="button"
+                onClick={() => setTab('narasi_ai')}
+                className="w-full px-5 py-4 flex items-center justify-between gap-3 bg-[#FCF8EB]/80 hover:bg-[#F9F0D3]/70 text-left cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-[#FDF4DC] border border-[#D4A72C]/45 text-[#B47A12] flex items-center justify-center">
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-[#14251B]">Studio Narasi AI</p>
+                    <p className="text-[11px] text-[#687B70]">
+                      Susun catatan raport, evaluasi setoran, materi mengajar &amp; pengumuman otomatis
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-[#B47A12]" />
+              </button>
               <button
                 type="button"
                 onClick={() => setTab('pengumuman')}
@@ -1701,6 +1725,9 @@ export const UstadzShell: React.FC = () => {
             <GoldWaveFooter className="w-full h-9 block" />
           </div>
         )}
+
+        {/* TAB: STUDIO NARASI AI */}
+        {tab === 'narasi_ai' && <AiNarrativeStudio mode="ustadz" />}
 
         {/* TAB 6: PENGATURAN GURU (MAPEL, KALENDER & KOMPONEN NILAI) */}
         {tab === 'pengaturan' && <TeacherSettingsView />}

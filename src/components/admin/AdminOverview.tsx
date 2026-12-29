@@ -11,9 +11,9 @@ import {
   FileBarChart2,
   FileCheck2,
   FileSpreadsheet,
-  GraduationCap,
   Megaphone,
   Settings,
+  Sparkles,
   TrendingUp,
   UserCheck,
   Users,
@@ -81,10 +81,10 @@ export const AdminOverview: React.FC<Props> = ({ onNavigate, onOpenSync }) => {
     { id: 'data', label: 'Data Ustadz', bg: 'bg-[#E6F0FC]', color: 'text-[#1D4ED8]', Icon: UserCheck },
     { id: 'payroll', label: 'Gaji Pengajar', bg: 'bg-[#FDF4DC]', color: 'text-[#B5891B]', Icon: Banknote },
     { id: 'laporan', label: 'Laporan', bg: 'bg-[#E6F0FC]', color: 'text-[#2563EB]', Icon: FileBarChart2 },
+    { id: 'narasi_ai', label: 'Narasi AI', bg: 'bg-[#FDF4DC]', color: 'text-[#B47A12]', Icon: Sparkles },
     { id: 'pengaturan', label: 'Pengaturan', bg: 'bg-[#EEF1F4]', color: 'text-[#334155]', Icon: Settings },
     { id: 'pengumuman', label: 'Pengumuman', bg: 'bg-[#FDECEC]', color: 'text-[#DC2626]', Icon: Megaphone },
     { id: 'data', label: 'Import Data', bg: 'bg-[#E7F4EC]', color: 'text-[#15803D]', Icon: FileSpreadsheet },
-    { id: 'pengaturan', label: 'Profil Lembaga', bg: 'bg-[#FDF4DC]', color: 'text-[#B5891B]', Icon: GraduationCap },
   ];
 
   const latestAnnouncements = [...(db.pengumuman || [])]

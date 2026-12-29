@@ -9,12 +9,14 @@ import {
   Megaphone,
   Menu,
   Settings,
+  Sparkles,
   User,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { AiNarrativeStudio } from '../shared/AiNarrativeStudio';
 import { AnnouncementsView } from '../shared/AnnouncementsView';
 import { ProfileView } from '../shared/ProfileView';
 import { MosqueSilhouette } from '../shared/IslamicDecor';
@@ -33,6 +35,7 @@ const NAV_ITEMS = [
   { id: 'keuangan', label: 'Keuangan & SPP', icon: Wallet },
   { id: 'payroll', label: 'Gaji Pengajar', icon: Banknote },
   { id: 'laporan', label: 'Laporan & Ekspor', icon: FileBarChart2 },
+  { id: 'narasi_ai', label: 'Narasi AI', icon: Sparkles },
   { id: 'pengumuman', label: 'Pengumuman', icon: Megaphone },
   { id: 'pengaturan', label: 'Pengaturan Lembaga', icon: Settings },
   { id: 'profil', label: 'Profil Saya', icon: User },
@@ -201,6 +204,7 @@ export const AdminShell: React.FC = () => {
           {resolvedTab === 'keuangan' && <AdminFinance />}
           {resolvedTab === 'payroll' && <AdminPayroll />}
           {resolvedTab === 'laporan' && <AdminReports />}
+          {resolvedTab === 'narasi_ai' && <AiNarrativeStudio mode="admin" />}
           {resolvedTab === 'pengumuman' && <AnnouncementsView canManage />}
           {resolvedTab === 'pengaturan' && <AdminSettings />}
           {resolvedTab === 'profil' && <ProfileView />}

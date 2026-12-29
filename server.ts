@@ -751,11 +751,11 @@ async function startServer() {
       }
 
       const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
+        model: 'gemini-3.5-flash-lite',
         system_instruction: spec.system,
         input: promptParts.join('\n'),
         generation_config: {
-          thinking_level: 'low',
+          thinking_level: 'minimal',
         },
         store: false,
       });

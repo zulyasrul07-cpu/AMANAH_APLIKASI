@@ -25,7 +25,7 @@ export async function generateAiNarrative(
   params: GenerateNarrativeParams
 ): Promise<GenerateNarrativeResult> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 30000);
+  const timer = window.setTimeout(() => controller.abort(), 45000);
 
   try {
     const res = await fetch('/api/ai-narrative', {
