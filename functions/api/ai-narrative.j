@@ -15,7 +15,7 @@ export async function onRequest(context) {
     const apiKey = env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY;
     if (!apiKey) {
       return new Response(
-        JSON.stringify({ error: 'GEMINI_API_KEY belum diatur di Cloudflare Pages' }),
+        JSON.stringify({ error: 'GEMINI_API_KEY belum terbaca di Cloudflare Pages' }),
         { status: 500, headers: { 'Content-Type': 'application/json' } }
       );
     }
@@ -29,12 +29,14 @@ export async function onRequest(context) {
       body.topic ||
       (body.data ? JSON.stringify(body.data) : JSON.stringify(body));
 
+    // Alamat disusun bertahap agar tidak terpotong
+    const domain = ['generativelanguage', 'googleapis', 'com'].join('.');
     const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
     let lastError = null;
 
     for (const model of models) {
-      const url = `https://googleapis.com{model}:generateContent?key=${apiKey}`;
-      const response = await fetch(url, {
+      const apiUrl = `https://${domain}/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const response = await fetch(apiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
