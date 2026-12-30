@@ -29,51 +29,54 @@ export async function onRequest(context) {
       body.topic ||
       (body.data ? JSON.stringify(body.data) : 'Deskripsi kegiatan dan profil TPQ');
 
-    const host = 'https://googleapis.com';
-    const path = '/v1beta/models/gemini-2.5-flash:generateContent';
-    const fullUrl = 'https://' + host + path + '?key=' + apiKey;
+    const host = ['generativelanguage', 'googleapis', 'com'].join('.');
+    const models = ['gemini-2.5-flash', 'gemini-3.8-flash'];
+    let lastError = null;
 
-    const response = await fetch(fullUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              {
-                text: `Buatkan deskripsi atau narasi berbahasa Indonesia yang sopan, jelas, dan menarik untuk keperluan administrasi/laporan TPQ berdasarkan data berikut:\n${promptText}`
-              }
-            ]
-          }
-        ]
-      })
-    });
+    for (const model of models) {
+      const fullUrl = `https://${host}/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const response = await fetch(fullUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: `Buatkan deskripsi atau narasi berbahasa Indonesia yang sopan, jelas, dan menarik untuk keperluan administrasi/laporan TPQ berdasarkan data berikut:\n${promptText}`
+                }
+              ]
+            }
+          ]
+        })
+      });
 
-    const result = await response.json();
+      const result = await response.json();
 
-    if (!response.ok) {
-      return new Response(
-        JSON.stringify({ error: result.error?.message || `Error API ${response.status}` }),
-        { status: response.status, headers: { 'Content-Type': 'application/json' } }
-      );
+      if (response.ok) {
+        const generatedText = result.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        return new Response(
+          JSON.stringify({
+            status: 'ok',
+            text: generatedText,
+            narrative: generatedText,
+            description: generatedText,
+            content: generatedText,
+            result: generatedText,
+            output: generatedText,
+            response: generatedText,
+            message: generatedText,
+            data: generatedText
+          }),
+          { headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      lastError = result.error?.message || `Error API ${response.status}`;
     }
 
-    const generatedText = result.candidates?.[0]?.content?.parts?.[0]?.text || '';
-
     return new Response(
-      JSON.stringify({
-        status: 'ok',
-        text: generatedText,
-        narrative: generatedText,
-        description: generatedText,
-        content: generatedText,
-        result: generatedText,
-        output: generatedText,
-        response: generatedText,
-        message: generatedText,
-        data: generatedText
-      }),
-      { headers: { 'Content-Type': 'application/json' } }
+      JSON.stringify({ error: lastError || 'Gagal memanggil Gemini API' }),
+      { status: 502, headers: { 'Content-Type': 'application/json' } }
     );
   } catch (err) {
     return new Response(
