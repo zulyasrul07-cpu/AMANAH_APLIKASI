@@ -1,25 +1,67 @@
-export async function onRequest({ request, env }) {
+export async function onRequest(context) {
+  const { request, env } = context;
+
   if (request.method === 'OPTIONS') {
     return new Response(null, {
-      headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' }
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type'
+      }
     });
   }
-  try {
-    const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
-    const prompt = body.prompt || body.text || body.description || 'Buatkan deskripsi singkat TPQ yang menarik dan islami.';
 
-    const answer = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
+  try {
+    if (!env.AI) {
+      return new Response(
+        JSON.stringify({ error: 'Binding Workers AI dengan nama AI belum diatur di Cloudflare Pages' }),
+        { status: 500, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
+    const promptText =
+      body.prompt ||
+      body.text ||
+      body.description ||
+      body.input ||
+      body.topic ||
+      (body.data ? JSON.stringify(body.data) : 'Buatkan deskripsi singkat kegiatan dan profil TPQ yang sopan dan menarik.');
+
+    const aiResponse = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
       messages: [
-        { role: 'system', content: 'Anda adalah asisten penulis deskripsi dan laporan pendidikan TPQ berbahasa Indonesia yang sopan, ringkas, dan menarik.' },
-        { role: 'user', content: prompt }
+        {
+          role: 'system',
+          content: 'Anda adalah asisten penulis narasi dan administrasi TPQ (Taman Pendidikan Al-Qur\'an) berbahasa Indonesia yang sopan, islami, jelas, dan ringkas.'
+        },
+        {
+          role: 'user',
+          content: `Buatkan deskripsi atau narasi berdasarkan informasi berikut:\n${promptText}`
+        }
       ]
     });
 
-    const text = answer.response || '';
-    return new Response(JSON.stringify({
-      status: 'ok', text, narrative: text, description: text, content: text, result: text, output: text, response: text
-    }), { headers: { 'Content-Type': 'application/json' } });
+    const generatedText = aiResponse.response || '';
+
+    return new Response(
+      JSON.stringify({
+        status: 'ok',
+        text: generatedText,
+        narrative: generatedText,
+        description: generatedText,
+        content: generatedText,
+        result: generatedText,
+        output: generatedText,
+        response: generatedText,
+        message: generatedText,
+        data: generatedText
+      }),
+      { headers: { 'Content-Type': 'application/json' } }
+    );
   } catch (err) {
-    return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+    return new Response(
+      JSON.stringify({ error: err.message }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } }
+    );
   }
 }
