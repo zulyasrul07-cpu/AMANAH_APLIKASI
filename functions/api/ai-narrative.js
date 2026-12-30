@@ -15,7 +15,7 @@ export async function onRequest(context) {
     const apiKey = env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY;
     if (!apiKey) {
       return new Response(
-        JSON.stringify({ error: 'GEMINI_API_KEY belum terbaca di Cloudflare Pages' }),
+        JSON.stringify({ error: 'GEMINI_API_KEY belum diatur di Cloudflare Pages' }),
         { status: 500, headers: { 'Content-Type': 'application/json' } }
       );
     }
@@ -27,52 +27,53 @@ export async function onRequest(context) {
       body.description ||
       body.input ||
       body.topic ||
-      (body.data ? JSON.stringify(body.data) : JSON.stringify(body));
+      (body.data ? JSON.stringify(body.data) : 'Deskripsi kegiatan dan profil TPQ');
 
-    const domain = ['generativelanguage', 'googleapis', 'com'].join('.');
-    const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-    let lastError = null;
+    const host = 'https://googleapis.com';
+    const path = '/v1beta/models/gemini-2.5-flash:generateContent';
+    const fullUrl = 'https://' + host + path + '?key=' + apiKey;
 
-    for (const model of models) {
-      const apiUrl = `https://${domain}/v1beta/models/${model}:generateContent?key=${apiKey}`;
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  text: `Buatkan deskripsi atau narasi berbahasa Indonesia yang sopan, jelas, dan menarik untuk keperluan TPQ berdasarkan data berikut:\n${promptText}`
-                }
-              ]
-            }
-          ]
-        })
-      });
+    const response = await fetch(fullUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              {
+                text: `Buatkan deskripsi atau narasi berbahasa Indonesia yang sopan, jelas, dan menarik untuk keperluan administrasi/laporan TPQ berdasarkan data berikut:\n${promptText}`
+              }
+            ]
+          }
+        ]
+      })
+    });
 
-      const result = await response.json();
+    const result = await response.json();
 
-      if (response.ok) {
-        const generatedText = result.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        return new Response(
-          JSON.stringify({
-            status: 'ok',
-            text: generatedText,
-            narrative: generatedText,
-            description: generatedText,
-            content: generatedText,
-            result: generatedText
-          }),
-          { headers: { 'Content-Type': 'application/json' } }
-        );
-      }
-      lastError = result.error?.message || `HTTP ${response.status}`;
+    if (!response.ok) {
+      return new Response(
+        JSON.stringify({ error: result.error?.message || `Error API ${response.status}` }),
+        { status: response.status, headers: { 'Content-Type': 'application/json' } }
+      );
     }
 
+    const generatedText = result.candidates?.[0]?.content?.parts?.[0]?.text || '';
+
     return new Response(
-      JSON.stringify({ error: lastError || 'Gagal memanggil Gemini API' }),
-      { status: 502, headers: { 'Content-Type': 'application/json' } }
+      JSON.stringify({
+        status: 'ok',
+        text: generatedText,
+        narrative: generatedText,
+        description: generatedText,
+        content: generatedText,
+        result: generatedText,
+        output: generatedText,
+        response: generatedText,
+        message: generatedText,
+        data: generatedText
+      }),
+      { headers: { 'Content-Type': 'application/json' } }
     );
   } catch (err) {
     return new Response(
