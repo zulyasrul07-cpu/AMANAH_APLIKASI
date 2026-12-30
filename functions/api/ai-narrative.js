@@ -14,7 +14,7 @@ export async function onRequest(context) {
   try {
     if (!env.AI) {
       return new Response(
-        JSON.stringify({ error: 'Binding Workers AI dengan nama AI belum diatur di Cloudflare Pages' }),
+        JSON.stringify({ error: 'Binding Workers AI (AI) belum aktif' }),
         { status: 500, headers: { 'Content-Type': 'application/json' } }
       );
     }
@@ -42,11 +42,11 @@ export async function onRequest(context) {
           messages: [
             {
               role: 'system',
-              content: 'Anda adalah asisten penulis narasi dan administrasi TPQ (Taman Pendidikan Al-Qur\'an) berbahasa Indonesia yang sopan, islami, jelas, dan ringkas.'
+              content: 'Anda adalah asisten penulis narasi TPQ (Taman Pendidikan Al-Qur\'an) berbahasa Indonesia yang sopan, islami, jelas, dan ringkas.'
             },
             {
               role: 'user',
-              content: `Buatkan deskripsi atau narasi berbahasa Indonesia berdasarkan informasi berikut:\n${promptText}`
+              content: `Buatkan deskripsi atau narasi berbahasa Indonesia berdasarkan data berikut:\n${promptText}`
             }
           ]
         });
