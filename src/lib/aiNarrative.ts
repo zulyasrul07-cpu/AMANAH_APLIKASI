@@ -12,8 +12,9 @@ export type AiNarrativeKind =
   | 'laporan_ringkasan';
 
 export interface GenerateNarrativeParams {
-  kind: AiNarrativeKind;
-  context: Record<string, string | number | boolean | undefined | null>;
+  prompt?: string;
+  kind?: AiNarrativeKind;
+  context?: Record<string, string | number | boolean | undefined | null>;
   hint?: string;
 }
 
@@ -21,17 +22,40 @@ export interface GenerateNarrativeResult {
   text: string;
 }
 
+function composeNarrativePrompt(params: GenerateNarrativeParams): string {
+  if (params.prompt && params.prompt.trim()) {
+    return params.prompt.trim();
+  }
+  const lines: string[] = [];
+  if (params.kind) {
+    lines.push(`Susun narasi ${params.kind.replace(/_/g, ' ')} dalam bahasa Indonesia yang santun, ringkas, dan siap pakai tanpa tanda markdown.`);
+  }
+  if (params.context) {
+    for (const [k, v] of Object.entries(params.context)) {
+      if (v === null || v === undefined) continue;
+      const clean = String(v).replace(/\s+/g, ' ').trim();
+      if (clean) lines.push(`- ${k}: ${clean}`);
+    }
+  }
+  if (params.hint?.trim()) {
+    lines.push(`Arahan tambahan: ${params.hint.trim()}`);
+  }
+  return lines.join('\n');
+}
+
 export async function generateAiNarrative(
   params: GenerateNarrativeParams
 ): Promise<GenerateNarrativeResult> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 45000);
+  const prompt = composeNarrativePrompt(params);
 
   try {
     const res = await fetch('/api/ai-narrative', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        prompt,
         kind: params.kind,
         context: params.context,
         hint: params.hint?.trim() || undefined,

@@ -705,16 +705,30 @@ async function startServer() {
         return;
       }
 
-      const body = req.body as { kind?: unknown; context?: unknown; hint?: unknown } | undefined;
+      const body = req.body as
+        | { prompt?: unknown; kind?: unknown; context?: unknown; hint?: unknown }
+        | undefined;
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
         res.status(400).json({ status: 'error', message: 'Format permintaan tidak valid.' });
         return;
       }
 
       const kind = typeof body.kind === 'string' ? body.kind.trim() : '';
-      const spec = AI_NARRATIVE_PROMPTS[kind];
-      if (!spec) {
+      const spec = kind ? AI_NARRATIVE_PROMPTS[kind] : undefined;
+      const directPrompt =
+        typeof body.prompt === 'string'
+          ? body.prompt.replace(/\r\n/g, '\n').trim().slice(0, 2000)
+          : '';
+
+      if (kind && !spec && !directPrompt) {
         res.status(400).json({ status: 'error', message: 'Jenis narasi AI tidak dikenali.' });
+        return;
+      }
+      if (!spec && !directPrompt) {
+        res.status(400).json({
+          status: 'error',
+          message: 'Permintaan harus berisi prompt atau jenis narasi yang valid.',
+        });
         return;
       }
 
@@ -728,8 +742,13 @@ async function startServer() {
         return;
       }
 
-      const contextLines: string[] = [];
-      if (body.context && typeof body.context === 'object' && !Array.isArray(body.context)) {
+      const systemInstruction =
+        spec?.system ||
+        "Anda adalah asisten penulisan administrasi Taman Pendidikan Al-Qur'an (TPQ) berbahasa Indonesia yang santun, ringkas, jelas, dan Islami. Balas HANYA dengan teks narasi siap pakai tanpa tanda markdown (* atau #) dan tanpa kalimat pembuka dari asisten.";
+
+      let finalInput = '';
+      if (spec && body.context && typeof body.context === 'object' && !Array.isArray(body.context)) {
+        const contextLines: string[] = [];
         for (const [k, v] of Object.entries(body.context as Record<string, unknown>)) {
           if (DANGEROUS_KEYS.has(k) || v === null || v === undefined) continue;
           const cleanVal = String(v).replace(/\s+/g, ' ').trim().slice(0, 400);
@@ -737,23 +756,26 @@ async function startServer() {
           contextLines.push(`- ${k}: ${cleanVal}`);
           if (contextLines.length >= 20) break;
         }
-      }
 
-      const hint =
-        typeof body.hint === 'string' ? body.hint.replace(/\s+/g, ' ').trim().slice(0, 350) : '';
+        const hint =
+          typeof body.hint === 'string' ? body.hint.replace(/\s+/g, ' ').trim().slice(0, 350) : '';
 
-      const promptParts = [spec.task];
-      if (contextLines.length > 0) {
-        promptParts.push('', 'Data konteks:', ...contextLines);
-      }
-      if (hint) {
-        promptParts.push('', `Arahan / draf singkat pengguna: ${hint}`);
+        const promptParts = [spec.task];
+        if (contextLines.length > 0) {
+          promptParts.push('', 'Data konteks:', ...contextLines);
+        }
+        if (hint) {
+          promptParts.push('', `Arahan / draf singkat pengguna: ${hint}`);
+        }
+        finalInput = promptParts.join('\n');
+      } else {
+        finalInput = directPrompt;
       }
 
       const interaction = await ai.interactions.create({
         model: 'gemini-3.5-flash-lite',
-        system_instruction: spec.system,
-        input: promptParts.join('\n'),
+        system_instruction: systemInstruction,
+        input: finalInput,
         generation_config: {
           thinking_level: 'minimal',
         },
