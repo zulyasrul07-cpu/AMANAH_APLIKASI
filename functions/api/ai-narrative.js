@@ -14,7 +14,7 @@ export async function onRequest(context) {
   try {
     if (!env.AI) {
       return new Response(
-        JSON.stringify({ error: 'Binding Workers AI (AI) belum aktif' }),
+        JSON.stringify({ error: 'Binding Workers AI (AI) belum aktif di Cloudflare Pages' }),
         { status: 500, headers: { 'Content-Type': 'application/json' } }
       );
     }
@@ -40,7 +40,7 @@ export async function onRequest(context) {
 
     const promptText = (rawInput && rawInput.trim() && rawInput !== '{}')
       ? rawInput
-      : 'Buatkan deskripsi singkat kegiatan dan profil TPQ yang sopan dan menarik.';
+      : 'Buatkan deskripsi singkat kegiatan dan profil TPQ yang sopan, islami, dan menarik.';
 
     const models = [
       '@cf/aisingapore/gemma-sea-lion-v4-27b-it',
