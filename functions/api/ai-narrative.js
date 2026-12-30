@@ -28,20 +28,44 @@ export async function onRequest(context) {
       body.topic ||
       (body.data ? JSON.stringify(body.data) : 'Buatkan deskripsi singkat kegiatan dan profil TPQ yang sopan dan menarik.');
 
-    const aiResponse = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
-      messages: [
-        {
-          role: 'system',
-          content: 'Anda adalah asisten penulis narasi dan administrasi TPQ (Taman Pendidikan Al-Qur\'an) berbahasa Indonesia yang sopan, islami, jelas, dan ringkas.'
-        },
-        {
-          role: 'user',
-          content: `Buatkan deskripsi atau narasi berdasarkan informasi berikut:\n${promptText}`
-        }
-      ]
-    });
+    const models = [
+      '@cf/aisingapore/gemma-sea-lion-v4-27b-it',
+      '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+    ];
 
-    const generatedText = aiResponse.response || '';
+    let generatedText = '';
+    let lastError = '';
+
+    for (const model of models) {
+      try {
+        const aiResponse = await env.AI.run(model, {
+          messages: [
+            {
+              role: 'system',
+              content: 'Anda adalah asisten penulis narasi dan administrasi TPQ (Taman Pendidikan Al-Qur\'an) berbahasa Indonesia yang sopan, islami, jelas, dan ringkas.'
+            },
+            {
+              role: 'user',
+              content: `Buatkan deskripsi atau narasi berbahasa Indonesia berdasarkan informasi berikut:\n${promptText}`
+            }
+          ]
+        });
+
+        if (aiResponse && aiResponse.response) {
+          generatedText = aiResponse.response;
+          break;
+        }
+      } catch (e) {
+        lastError = e.message;
+      }
+    }
+
+    if (!generatedText) {
+      return new Response(
+        JSON.stringify({ error: lastError || 'Model AI gagal merespons' }),
+        { status: 502, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
 
     return new Response(
       JSON.stringify({
