@@ -19,14 +19,28 @@ export async function onRequest(context) {
       );
     }
 
-    const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
-    const promptText =
-      body.prompt ||
-      body.text ||
-      body.description ||
-      body.input ||
-      body.topic ||
-      (body.data ? JSON.stringify(body.data) : 'Buatkan deskripsi singkat kegiatan dan profil TPQ yang sopan dan menarik.');
+    let rawInput = '';
+    if (request.method === 'POST') {
+      const textBody = await request.text().catch(() => '');
+      try {
+        const body = JSON.parse(textBody);
+        const extracted =
+          body.prompt ??
+          body.text ??
+          body.description ??
+          body.input ??
+          body.topic ??
+          body.data ??
+          body;
+        rawInput = typeof extracted === 'string' ? extracted : JSON.stringify(extracted);
+      } catch {
+        rawInput = textBody;
+      }
+    }
+
+    const promptText = (rawInput && rawInput.trim() && rawInput !== '{}')
+      ? rawInput
+      : 'Buatkan deskripsi singkat kegiatan dan profil TPQ yang sopan dan menarik.';
 
     const models = [
       '@cf/aisingapore/gemma-sea-lion-v4-27b-it',
@@ -52,7 +66,7 @@ export async function onRequest(context) {
         });
 
         if (aiResponse && aiResponse.response) {
-          generatedText = aiResponse.response;
+          generatedText = String(aiResponse.response);
           break;
         }
       } catch (e) {
